@@ -17,15 +17,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
 	"github.com/aenix-io/aemarket/pkg/platform/brand"
+	"github.com/aenix-io/aemarket/pkg/platform/mail"
 
 	"github.com/tym83/portal/internal/config"
 	"github.com/tym83/portal/internal/face"
 	"github.com/tym83/portal/internal/intake"
 	"github.com/tym83/portal/internal/keys"
+	"github.com/tym83/portal/internal/letters"
 	"github.com/tym83/portal/internal/projection"
 	"github.com/tym83/portal/internal/public"
 	"github.com/tym83/portal/internal/store"
@@ -114,11 +117,30 @@ func serve(ctx context.Context, c config.Config, ui fs.FS, log *slog.Logger) (er
 	if err != nil {
 		return fmt.Errorf("data: %w", err)
 	}
-	defer func() { err = errors.Join(err, data.Close()) }()
+	// The work beside the listeners ends before the data is closed.
+	ctx, stop := context.WithCancel(ctx)
+	var work sync.WaitGroup
+	defer func() {
+		stop()
+		work.Wait()
+		err = errors.Join(err, data.Close())
+	}()
 
-	guests, err := public.New(public.Config{
-		Face: c.Face, Origin: c.Origin, HTTPS: c.HTTPS(), Brand: look, UI: ui, Ping: data.Ping, Log: log,
-	})
+	settings := public.Config{
+		Face: c.Face, Origin: c.Origin, HTTPS: c.HTTPS(), Brand: look, UI: ui, Ping: data.Ping, Guests: data, Proxies: c.Proxies, Log: log,
+	}
+	if c.Mail.Host == "" {
+		log.WarnContext(ctx, "no mail server is set (PORTAL_SMTP_HOST), so nobody can sign in")
+	} else {
+		office, err := letters.New(letters.Config{Face: c.Face, Origin: c.Origin, From: c.MailFrom, Brand: look, Sender: mail.NewSMTPSender(c.Mail), Data: data, Log: log})
+		if err != nil {
+			return fmt.Errorf("mail: %w", err)
+		}
+		settings.Letters = office
+		work.Go(func() { office.Run(ctx) })
+	}
+	work.Go(func() { tidy(ctx, data, log) })
+	guests, err := public.New(settings)
 	if err != nil {
 		return fmt.Errorf("guests' listener: %w", err)
 	}
@@ -138,6 +160,24 @@ func serve(ctx context.Context, c config.Config, ui fs.FS, log *slog.Logger) (er
 	}
 	log.InfoContext(ctx, "starting", "version", version, "address", c.Origin, "format", data.Format())
 	return listen(ctx, servers)
+}
+
+// tidyEvery is how often what ran out is removed.
+const tidyEvery = time.Minute
+
+func tidy(ctx context.Context, data *store.Store, log *slog.Logger) {
+	tick := time.NewTicker(tidyEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if err := data.Tidy(ctx); err != nil && ctx.Err() == nil {
+				log.ErrorContext(ctx, "what ran out was not removed", "error", err)
+			}
+		}
+	}
 }
 
 func newServer(address string, h http.Handler, log *slog.Logger) *http.Server {

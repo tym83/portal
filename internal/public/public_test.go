@@ -32,7 +32,7 @@ func ui() fstest.MapFS {
 func config(f face.Face) Config {
 	return Config{
 		Face: f, Origin: origin, HTTPS: true, Brand: brand.Default(), UI: ui(),
-		Ping: func(context.Context) error { return nil }, Log: slog.New(slog.DiscardHandler),
+		Ping: func(context.Context) error { return nil }, Guests: nobody{}, Log: slog.New(slog.DiscardHandler),
 	}
 }
 

@@ -78,7 +78,16 @@ func acceptsHTML(r *http.Request) bool {
 	return strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-func (s *server) home(w http.ResponseWriter, r *http.Request) { s.page(w, r, http.StatusOK) }
+// home is the first page. A guest of one organization goes straight to its
+// screen, so the page itself can show the sign-in at once.
+func (s *server) home(w http.ResponseWriter, r *http.Request) {
+	x, err := s.sessionOf(r.Context(), s.secret(r))
+	if err == nil && len(x.Organizations) == 1 {
+		http.Redirect(w, r, "/w/"+x.Organizations[0].Key, http.StatusSeeOther)
+		return
+	}
+	s.page(w, r, http.StatusOK)
+}
 
 func (s *server) page(w http.ResponseWriter, r *http.Request, status int) {
 	_, i := language.MatchStrings(matcher, r.Header.Get("Accept-Language"))

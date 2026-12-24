@@ -22,8 +22,12 @@ const (
 // All lists the faces.
 var All = []Face{Client, Partner}
 
-// SessionLife is how long a guest stays signed in.
-const SessionLife = 14 * 24 * time.Hour
+// SessionLife is how long a guest stays signed in, BrowserLife how long a
+// browser is remembered.
+const (
+	SessionLife = 14 * 24 * time.Hour
+	BrowserLife = 365 * 24 * time.Hour
+)
 
 // Parse reads a face's name.
 func Parse(s string) (Face, error) {
@@ -54,12 +58,25 @@ func (f Face) SessionCookieName() string { return "__Host-" + string(f) + "_sess
 // SessionCookie is the cookie that keeps a guest signed in; an empty value
 // removes it.
 func (f Face) SessionCookie(value string) *http.Cookie {
-	age := int(SessionLife / time.Second)
+	return cookie(f.SessionCookieName(), value, SessionLife)
+}
+
+// BrowserCookieName is the name of the cookie a code is bound to.
+func (f Face) BrowserCookieName() string { return "__Host-" + string(f) + "_browser" }
+
+// BrowserCookie recognizes a browser: a sign-in code works only where it was
+// asked for. It opens nothing by itself and stays after the sign-out.
+func (f Face) BrowserCookie(value string) *http.Cookie {
+	return cookie(f.BrowserCookieName(), value, BrowserLife)
+}
+
+func cookie(name, value string, life time.Duration) *http.Cookie {
+	age := int(life / time.Second)
 	if value == "" {
 		age = -1
 	}
 	return &http.Cookie{
-		Name: f.SessionCookieName(), Value: value, Path: "/", MaxAge: age,
+		Name: name, Value: value, Path: "/", MaxAge: age,
 		Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode,
 	}
 }
