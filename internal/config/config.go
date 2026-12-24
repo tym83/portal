@@ -8,7 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
+	"strings"
+
+	"github.com/aenix-io/aemarket/pkg/platform/mail"
 
 	"github.com/tym83/portal/internal/face"
 )
@@ -28,6 +32,12 @@ type Config struct {
 	// KeysDir holds the keys of the owner applications, TLSDir the internal
 	// listener's certificate (tls.crt, tls.key).
 	KeysDir, TLSDir string
+	// Mail is the mail server and MailFrom the address letters come from;
+	// without a server nobody can sign in.
+	Mail     mail.Config
+	MailFrom string
+	// Proxies are the networks of our own proxies (the ingress).
+	Proxies []netip.Prefix
 }
 
 // HTTPS reports whether browsers reach the portal over HTTPS.
@@ -72,10 +82,55 @@ func Read(args []string, env func(string) string, out io.Writer) (Config, error)
 	if c.Origin, err = origin(or("PORTAL_PUBLIC_URL", "http://"+c.Listen)); err != nil {
 		return Config{}, fmt.Errorf("PORTAL_PUBLIC_URL: %w", err)
 	}
+	if err := c.readMail(env); err != nil {
+		return Config{}, err
+	}
+	if c.Proxies, err = networks(env("PORTAL_TRUSTED_PROXIES")); err != nil {
+		return Config{}, err
+	}
 	if c.InternalListen != "" && (c.KeysDir == "" || c.TLSDir == "") {
 		return Config{}, errors.New("PORTAL_INTERNAL_LISTEN needs PORTAL_KEYS_DIR and PORTAL_TLS_DIR: the internal listener works only with keys and over TLS")
 	}
 	return c, nil
+}
+
+// smtpPrefix starts the variables of the mail server.
+const smtpPrefix = "PORTAL_SMTP_"
+
+func (c *Config) readMail(env func(string) string) error {
+	m, err := mail.ConfigFromEnv(smtpPrefix, env)
+	if errors.Is(err, mail.ErrNotConfigured) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("mail server: %w", err)
+	}
+	from, ok := mail.Normalize(env("PORTAL_MAIL_FROM"))
+	if !ok {
+		return errors.New("PORTAL_MAIL_FROM must be the mail address letters come from")
+	}
+	if u, err := url.Parse(c.Origin); err == nil {
+		m.HeloName = u.Hostname()
+	}
+	c.Mail, c.MailFrom = m, from
+	return nil
+}
+
+// networks reads a list of networks such as 10.0.0.0/8, separated by
+// commas.
+func networks(s string) ([]netip.Prefix, error) {
+	var list []netip.Prefix
+	for part := range strings.SplitSeq(s, ",") {
+		if part = strings.TrimSpace(part); part == "" {
+			continue
+		}
+		p, err := netip.ParsePrefix(part)
+		if err != nil {
+			return nil, fmt.Errorf("PORTAL_TRUSTED_PROXIES: %q is not a network such as 10.0.0.0/8", part)
+		}
+		list = append(list, p.Masked())
+	}
+	return list, nil
 }
 
 // origin checks the portal's address. Plain HTTP is for a trial on one's
