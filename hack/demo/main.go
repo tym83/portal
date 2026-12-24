@@ -96,7 +96,10 @@ func run(ctx context.Context, side, listen string) (err error) {
 		case err := <-ended:
 			return fmt.Errorf("serve: %w", err)
 		case <-ctx.Done():
-			return server.Close()
+			if err := server.Close(); err != nil {
+				return fmt.Errorf("stop: %w", err)
+			}
+			return nil
 		case <-tick.C:
 			if err := fill(ctx, s); err != nil {
 				return errors.Join(err, server.Close())
