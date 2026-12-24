@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
-import { access, ask, comeBack, company, employee, guest, invite, letters, openPortalTab, portal, run, signIn, type Company, type Person } from "./stand.ts";
+import { access, ask, call, comeBack, company, employee, guest, invite, letters, openPortalTab, portal, run, signIn, type Company, type Person } from "./stand.ts";
 
 let tim: Page;
 let vera: Page;
@@ -38,6 +38,15 @@ async function fits(page: Page): Promise<void> {
   expect((await new AxeBuilder({ page }).analyze()).violations.map((v) => v.id)).toEqual([]);
 }
 
+/** apart: the buttons of the header have space between them, and the last
+ *  one ends where the text of the page does. */
+async function apart(page: Page): Promise<void> {
+  const boxes = await page.locator(".top .tools button").evaluateAll((all) => all.map((b) => b.getBoundingClientRect().toJSON() as DOMRect));
+  expect(boxes).toHaveLength(2);
+  const [first, second] = boxes as [DOMRect, DOMRect];
+  expect(Math.max(second.left - first.right, second.top - first.bottom)).toBeGreaterThanOrEqual(8);
+}
+
 test("an invited person signs in with a code from the mail", async ({ page }) => {
   await openPortalTab(vera, acme);
   await shot(vera, "crm-empty");
@@ -63,10 +72,12 @@ test("an invited person signs in with a code from the mail", async ({ page }) =>
   await expect(page.getByRole("link", { name: "vera@seller.example" })).toBeVisible();
   await shot(page, "now");
   await fits(page);
+  await apart(page);
   await page.getByRole("button", { name: "Русский" }).click();
   await expect(page.getByRole("heading", { name: "Сейчас", level: 1 })).toBeVisible();
   await shot(page, "now-ru");
   await fits(page);
+  await apart(page);
   await page.getByRole("button", { name: "Выйти" }).click();
   await expect(page.getByLabel("Рабочая почта")).toBeVisible();
   await shot(page, "sign-in-ru");
@@ -139,6 +150,41 @@ test("a person who was not invited cannot tell it from the answers", async ({ pa
   // the stranger.
   await expect.poll(async () => (await letters(invited.email, "Your sign-in code")).length, { timeout: 30_000 }).toBeGreaterThan(0);
   expect(await letters(stranger, "")).toEqual([]);
+});
+
+test("strangers who use up the codes do not shut out a new guest @flood", async ({ page, playwright }) => {
+  const frida = await guest(tim, vera, acme, "Frida Holm");
+  // Every request comes from a browser of its own, in one network that is
+  // also the guest's here: the strictest case.
+  const asks = async (): Promise<number> => {
+    const stranger = await playwright.request.newContext({ baseURL: portal, extraHTTPHeaders: { Origin: portal } });
+    const r = await stranger.post("/api/sign-in/code", { data: { email: frida.email, lang: "en" } });
+    await stranger.dispose();
+    return r.status();
+  };
+  await page.goto("/");
+  const code = await ask(page, frida.email);
+  const answers: number[] = [];
+  for (let i = 0; i < 14; i++) {
+    answers.push(await asks());
+  }
+  expect(answers.filter((s) => s === 429).length).toBeGreaterThanOrEqual(3);
+  await page.getByRole("button", { name: "Send a new code" }).click();
+  await expect(page.getByRole("alert")).toContainText("A code you already have works for 10 minutes");
+  await shot(page, "too-many-codes");
+  await fits(page);
+  await page.getByLabel("Code from the letter").fill(code);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
+});
+
+test("a name of two lines arrives as one, and nobody else is shut out", async ({ page }) => {
+  const gert = await guest(tim, vera, acme, "Gert Moor");
+  await call(tim, "PATCH", `/api/people/${gert.id}`, { name: `Gert\nMoor\u0007 ${"x".repeat(400)}` });
+  await signIn(page, gert.email);
+  await openPortalTab(vera, acme);
+  await expect(vera.getByText(/Up to date/)).toBeVisible();
+  await expect(vera.getByText("did not take these records")).toBeHidden();
 });
 
 test("closing the access stops an open page", async ({ page }) => {

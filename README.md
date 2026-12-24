@@ -43,7 +43,7 @@ The face is chosen with `--face=client` or `--face=partner`. Everything else com
 | `PORTAL_SMTP_HOST`, `PORTAL_SMTP_PORT` | Mail server for the sign-in codes, port 587 by default. The connection is always encrypted. Without a server nobody can sign in. |
 | `PORTAL_SMTP_USER`, `PORTAL_SMTP_PASSWORD` | Account at the mail server. Give each face its own. |
 | `PORTAL_MAIL_FROM` | Address the letters come from. Required with a mail server. |
-| `PORTAL_TRUSTED_PROXIES` | Networks of your own proxies, for example `10.244.0.0/16`. The portal counts requests by the visitor's address and believes `X-Forwarded-For` only from these. |
+| `PORTAL_TRUSTED_PROXIES` | Networks of your own proxies, for example `10.244.0.0/16`. The portal counts requests by the visitor's address and believes `X-Forwarded-For` only from these. The chart requires them (`trustedProxies`): without them all visitors would share one limit. |
 
 ## How a guest signs in
 
@@ -51,7 +51,7 @@ An employee invites a person in the CRM. The CRM delivers the invitation over th
 
 The guest enters the address and gets a code of eight digits. It works once, for ten minutes, for five tries and only in the browser that asked for it. For an address nobody invited the answer is the same and takes the same time, because the portal looks for the guest only after it has answered. A session lasts 14 days.
 
-The number of codes is limited for each pair of an address and a browser, for an address and for a network. A browser from which the guest signed in before has a limit of its own, so strangers cannot lock the guest out.
+The number of codes is limited for each pair of an address and a browser, for an address together with the network that asks, and for a network. So requests from other networks do not use up the guest's. An address gets at most sixty letters an hour, whoever asks. When a limit is reached, a code that was sent before still works in the browser that asked for it. A browser from which the guest signed in before has a limit of its own.
 
 When the CRM closes an access, the portal deletes the guest's data and sessions and answers after that, so an open page stops at its next request. The CRM compares its list of guests with the portal's every minute. If the last complete comparison is older than 15 minutes, or there was none since the portal started, the portal lets nobody in and says that it is not available. What the portal has confirmed is on the disk, so a loss of power does not bring a closed access back.
 

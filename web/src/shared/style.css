@@ -98,7 +98,6 @@ main {
 .lang {
   flex: none;
   min-height: 2.75rem;
-  margin-right: -0.75rem;
   padding: 0 0.75rem;
   border: 0;
   border-radius: 0.5rem;
@@ -112,10 +111,13 @@ main {
   background: var(--soft);
 }
 
+/* The text of the last button ends where the page does. */
 .tools {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 0 0.5rem;
+  margin-right: -0.75rem;
 }
 
 main {
