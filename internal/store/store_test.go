@@ -35,6 +35,7 @@ func opened(t *testing.T, dir string) *Store {
 func (s *Store) reconciled(t *testing.T, at time.Time) {
 	t.Helper()
 	s.exec(t, `INSERT INTO reconciliations (scope, completed_at) VALUES ('members', ?) ON CONFLICT (scope) DO UPDATE SET completed_at = excluded.completed_at`, at.Unix())
+	s.completed.Store(&at)
 }
 
 func (s *Store) exec(t *testing.T, query string, args ...any) {

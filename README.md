@@ -22,7 +22,7 @@ Open http://127.0.0.1:8080. The page has the neutral look, because no brand file
 To see the screens of a guest, run the demo with an invented organization:
 
 ```sh
-go run ./hack/demo --face=client --listen=127.0.0.1:4173 --program=./portal
+go run ./hack/demo --face=client --listen=127.0.0.1:4173
 ```
 
 The first page at http://127.0.0.1:4173 is the one a stranger sees, and http://127.0.0.1:4173/w/demo is the one of a signed-in guest.
@@ -53,7 +53,7 @@ The guest enters the address and gets a code of eight digits. It works once, for
 
 The number of codes is limited for each pair of an address and a browser, for an address and for a network. A browser from which the guest signed in before has a limit of its own, so strangers cannot lock the guest out.
 
-When the CRM closes an access, the portal deletes the guest's data and sessions and answers after that, so an open page stops at its next request. The CRM compares its list of guests with the portal's every minute. If the last complete comparison is older than 15 minutes, the portal lets nobody in and says that it is not available.
+When the CRM closes an access, the portal deletes the guest's data and sessions and answers after that, so an open page stops at its next request. The CRM compares its list of guests with the portal's every minute. If the last complete comparison is older than 15 minutes, or there was none since the portal started, the portal lets nobody in and says that it is not available. What the portal has confirmed is on the disk, so a loss of power does not bring a closed access back.
 
 ## Brand
 
@@ -105,16 +105,18 @@ An owner application calls `https://<release>-<face>-internal.<namespace>.svc/in
 
 To replace a key, add the new one to the Secret as `crm.next`. The portal accepts both keys while you give the new one to the application. Then store it as `crm.current` and remove `crm.next`, and the old key stops working. No restart is needed, but Kubernetes takes a minute or two to bring a changed Secret to the pod.
 
-### Check the network
+### Check the network: a required step
 
-The chart denies every connection from the portal except those to the name server, to the mail server and to the sign-in providers you list. Whether the policy works depends on the cluster, so check it after the installation:
+The chart denies every connection from the portal except those to the name server, to the mail server and to the sign-in providers you list. Some clusters accept a NetworkPolicy and do not enforce it, and nothing in the cluster tells you so. Therefore an installation is complete only when this check has passed, and it has to be repeated after a change of the network plugin or a move to another cluster:
 
 ```sh
 DEBUG_IMAGE=busybox:1.37 hack/check-network.sh my-context portals portal-client \
   crm.crm.svc:80 finance.finance.svc:80 kubernetes.default.svc:443
 ```
 
-The script tries each address from inside the portal's pod, where it must fail, and from an ordinary pod of the same namespace, where it must succeed.
+The script tries each address from inside the portal's pod, where it must fail, and from an ordinary pod of the same namespace, where it must succeed. If an address opens from the portal's pod, the policy is not enforced: install a network plugin that enforces it before you invite guests.
+
+The policy is not the only protection of the internal port. The portal does not start this port without the keys and the certificate, every request there needs a key, and the connection is TLS 1.3 in any case.
 
 ## Development
 

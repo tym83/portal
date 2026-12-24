@@ -232,8 +232,15 @@ func (s *Store) Reconcile(ctx context.Context, a projection.App, d Delivery) err
 			ON CONFLICT (scope) DO UPDATE SET completed_at = excluded.completed_at, mark = excluded.mark, revision = excluded.revision`,
 			membersScope, s.now().Unix(), d.Mark, d.Revision)
 	})
-	if err != nil || len(d.Remove) == 0 {
+	if err != nil {
 		return err
+	}
+	// The mark first: if emptying the log fails, the application tries
+	// again, and it must not be told that it is behind.
+	now := s.now()
+	s.completed.Store(&now)
+	if len(d.Remove) == 0 {
+		return nil
 	}
 	return s.flush(ctx)
 }
@@ -431,9 +438,9 @@ func (s *Store) closeMembership(ctx context.Context, tx *sql.Tx, r Revocation) e
 	return nil
 }
 
-// flush moves the write-ahead log into the database and empties it. A
-// revocation is then on the disk even if the machine stops the next moment,
-// and no copy of what it deleted stays in the log.
+// flush moves the write-ahead log into the database and empties it, so that
+// no copy of what a closing deleted stays there. The closing itself is on
+// the disk since its commit, which syncs the log (see dsn).
 func (s *Store) flush(ctx context.Context) error {
 	var busy, frames, moved int
 	if err := s.db.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil {

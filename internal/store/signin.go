@@ -144,7 +144,7 @@ func (s *Store) NewCode(ctx context.Context, b Browser, email string) (string, e
 
 // MayEnter reports whether an address has an open membership now.
 func (s *Store) MayEnter(ctx context.Context, email string) (bool, error) {
-	if err := s.Fresh(ctx); err != nil {
+	if err := s.Fresh(); err != nil {
 		return false, err
 	}
 	return s.invited(ctx, s.db, email)
@@ -245,7 +245,7 @@ type Guest struct {
 // Session finds the guest of a session; ErrNotFound when it ended. It does
 // not say that the guest may see anything: a space does.
 func (s *Store) Session(ctx context.Context, secret string) (Guest, error) {
-	if err := s.Fresh(ctx); err != nil {
+	if err := s.Fresh(); err != nil {
 		return Guest{}, err
 	}
 	var g Guest
@@ -310,7 +310,7 @@ type Letter struct {
 // taken, and the next one comes later each time.
 func (s *Store) Invitation(ctx context.Context) (Letter, error) {
 	var x Letter
-	if err := s.Fresh(ctx); err != nil {
+	if err := s.Fresh(); err != nil {
 		return x, err
 	}
 	var body []byte

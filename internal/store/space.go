@@ -37,13 +37,11 @@ const open = `m.expires_at > ? AND NOT EXISTS (SELECT 1 FROM revocations r WHERE
 // parameters are the membership's id and the time.
 const alive = `EXISTS (SELECT 1 FROM memberships m WHERE m.id = ? AND ` + open + `)`
 
-// Fresh refuses a portal whose list of guests is out of date.
-func (s *Store) Fresh(ctx context.Context) error {
-	at, err := s.Standing(ctx)
-	if err != nil {
-		return err
-	}
-	if age := s.now().Sub(at.CompletedAt); at.CompletedAt.IsZero() || age > FreshFor {
+// Fresh refuses a portal whose list of guests is out of date: no complete
+// reconciliation in the last quarter of an hour, or none since the start.
+func (s *Store) Fresh() error {
+	at := s.completed.Load()
+	if at == nil || s.now().Sub(*at) > FreshFor {
 		return ErrOutOfDate
 	}
 	return nil
@@ -52,7 +50,7 @@ func (s *Store) Fresh(ctx context.Context) error {
 // Enter opens the space of an organization for a guest. The guest comes from
 // the session and the organization from the address of the page.
 func (s *Store) Enter(ctx context.Context, guest, organization string) (*Space, error) {
-	if err := s.Fresh(ctx); err != nil {
+	if err := s.Fresh(); err != nil {
 		return nil, err
 	}
 	p := Space{store: s}
@@ -83,7 +81,7 @@ func (p *Space) Projection(ctx context.Context, k projection.Kind, key string) (
 	if p == nil || p.store == nil {
 		return nil, ErrNotFound
 	}
-	if err := p.store.Fresh(ctx); err != nil {
+	if err := p.store.Fresh(); err != nil {
 		return nil, err
 	}
 	var body []byte

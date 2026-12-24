@@ -26,6 +26,7 @@ type crm struct {
 func newCRM(t *testing.T, s *Store) *crm {
 	t.Helper()
 	s.exec(t, `DELETE FROM reconciliations`)
+	s.completed.Store(nil)
 	return &crm{t: t, s: s, records: map[string]Record{}}
 }
 
@@ -516,36 +517,44 @@ func TestOutOfDate(t *testing.T) {
 	}
 }
 
-// TestRestoredCopy: a copy of the data opened later brings no session back.
-func TestRestoredCopy(t *testing.T) {
-	dir := t.TempDir()
-	s, err := Open(t.Context(), dir, face.Client)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	c := newCRM(t, s)
-	c.deliver(c.organization("acme"), c.member("m", "acme", annaMail, 1, now.Add(time.Hour)))
-	secret := s.enterAs(t, "phone", annaMail)
-	reopen := func() {
-		t.Helper()
-		if err := s.Close(); err != nil {
-			t.Fatal(err)
-		}
-		if s, err = Open(t.Context(), dir, face.Client); err != nil {
-			t.Fatal(err)
-		}
-	}
-	reopen()
-	if err := s.sees(t, secret, "acme"); err != nil {
-		t.Fatalf("a restart ended the session: %v", err)
-	}
-	s.exec(t, `UPDATE reconciliations SET completed_at = ?`, now.Add(-time.Hour).Unix())
-	reopen()
-	t.Cleanup(func() { _ = s.Close() })
-	c.s = s
-	c.deliver(c.organization("acme"), c.member("m", "acme", annaMail, 1, now.Add(time.Hour)))
-	if err := s.sees(t, secret, "acme"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("the old copy brought a session back: %v", err)
+// TestRestart: after a start nobody is let in before the CRM has compared
+// the list of guests again, however fresh the stored time looks. Then a
+// session goes on, unless the data is old: a restored copy brings none back.
+func TestRestart(t *testing.T) {
+	for name, c := range map[string]struct {
+		stored time.Duration // from now, of the last reconciliation in the file
+		want   error
+	}{
+		"a restart":                 {0, nil},
+		"an old copy":               {-time.Hour, ErrNotFound},
+		"a clock that was set back": {time.Hour, ErrNotFound},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, now := t.TempDir(), time.Now()
+			s, err := Open(t.Context(), dir, face.Client)
+			if err != nil {
+				t.Fatal(err)
+			}
+			x := newCRM(t, s)
+			list := []Record{x.organization("acme"), x.member("m", "acme", annaMail, 1, now.Add(24*time.Hour))}
+			x.deliver(list...)
+			secret := s.enterAs(t, "phone", annaMail)
+			s.exec(t, `UPDATE reconciliations SET completed_at = ?`, now.Add(c.stored).Unix())
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if s, err = Open(t.Context(), dir, face.Client); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = s.Close() })
+			if err := s.sees(t, secret, "acme"); !errors.Is(err, ErrOutOfDate) {
+				t.Errorf("before the first reconciliation: %v", err)
+			}
+			x.s = s
+			x.deliver(list...)
+			if err := s.sees(t, secret, "acme"); !errors.Is(err, c.want) {
+				t.Errorf("after it: %v, want %v", err, c.want)
+			}
+		})
 	}
 }

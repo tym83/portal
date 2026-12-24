@@ -24,5 +24,4 @@ elif ! command -v pnpm >/dev/null; then
   npm install --global --ignore-scripts "$pin"
 fi
 (cd web && pnpm install --frozen-lockfile && pnpm build)
-CGO_ENABLED=0 go build -o portal ./cmd/portal
-exec go run ./hack/demo --face="$face" --listen="127.0.0.1:$port" --program=./portal
+exec go run ./hack/demo --face="$face" --listen="127.0.0.1:$port"

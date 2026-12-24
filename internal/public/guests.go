@@ -20,7 +20,7 @@ import (
 // Guests is what the guests' handlers may do with the data: sign somebody
 // in and out, and open a space, through which everything else is read.
 type Guests interface {
-	Fresh(ctx context.Context) error
+	Fresh() error
 	NewCode(ctx context.Context, b store.Browser, email string) (string, error)
 	SignIn(ctx context.Context, b store.Browser, code, previous string) (string, error)
 	Sessions
@@ -68,11 +68,11 @@ func (s *server) secret(r *http.Request) string {
 
 // open refuses while the list of guests is out of date, or while there is
 // no mail server to send a code through.
-func (s *server) open(ctx context.Context) error {
+func (s *server) open() error {
 	if s.Letters == nil {
 		return store.ErrOutOfDate
 	}
-	return s.Guests.Fresh(ctx) //nolint:wrapcheck // the store's errors are told apart by refuse
+	return s.Guests.Fresh() //nolint:wrapcheck // the store's errors are told apart by refuse
 }
 
 // session tells a page who is looking at it. It is never an error to be
@@ -88,7 +88,7 @@ func (s *server) session(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) sessionOf(ctx context.Context, secret string) (session, error) {
 	x := session{State: stateAnonymous, Organizations: []organization{}}
-	err := s.open(ctx)
+	err := s.open()
 	if errors.Is(err, store.ErrOutOfDate) {
 		x.State = stateUnavailable
 		return x, nil
@@ -142,7 +142,7 @@ func (s *server) requestCode(w http.ResponseWriter, r *http.Request) {
 	if !s.body(w, r, &in) {
 		return
 	}
-	if err := s.open(r.Context()); err != nil {
+	if err := s.open(); err != nil {
 		s.refuse(w, r, err)
 		return
 	}
@@ -172,7 +172,7 @@ func (s *server) signIn(w http.ResponseWriter, r *http.Request) {
 	if !s.body(w, r, &in) {
 		return
 	}
-	if err := s.open(r.Context()); err != nil {
+	if err := s.open(); err != nil {
 		s.refuse(w, r, err)
 		return
 	}
@@ -228,7 +228,7 @@ func (s *server) member(next func(http.ResponseWriter, *http.Request, *store.Spa
 var errSignedOut = errors.New("nobody is signed in")
 
 func (s *server) space(r *http.Request) (*store.Space, error) {
-	if err := s.open(r.Context()); err != nil {
+	if err := s.open(); err != nil {
 		return nil, err
 	}
 	g, err := s.Guests.Session(r.Context(), s.secret(r))

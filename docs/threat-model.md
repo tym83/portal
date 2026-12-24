@@ -40,15 +40,16 @@ flowchart LR
 | Visitor to portal | Puts a session into a guest's browser, or takes one from a copy of the database | A sign-in always makes a new session and ends the old one; the database has hashes of the cookies; the key of the codes never leaves the memory | `TestCookies`, `TestSessions`, `TestCodeIsSealed` |
 | Guest to portal | Keeps reading after the access was closed or has expired | Every read checks the membership and its revocation; closing deletes the guest with the sessions | `TestClosedWithOpenTab`, `TestRevoke`, `TestInvariants` |
 | Guest to portal | Asks for another organization by its key | The space comes from the guest's own membership; a foreign key and a missing one get the same 404 | `TestTwoOrganizations` goes through every route that names an organization |
-| Portal to guest | Lets in somebody whose access was closed in the CRM while the two could not talk | Without a complete reconciliation in the last 15 minutes nobody is let in | `TestOutOfDate`, `TestUnavailable` |
-| Application to portal | A delayed message or a restored copy opens an access again | A revocation keeps its version and is never lowered; a delivery applies only on top of the state it was made for; sessions are dropped when old data is opened | `TestReconcileRefusals`, `TestRevoke`, `TestRestoredCopy`, `TestInvariants` |
+| Portal to guest | Lets in somebody whose access was closed in the CRM while the two could not talk | Without a complete reconciliation in the last 15 minutes, and since the start of the program, nobody is let in | `TestOutOfDate`, `TestRestart`, `TestUnavailable` |
+| Volume | A loss of power brings back an access whose closing was confirmed | Every commit is synced to the disk before the answer | `TestEveryCommitIsSynced`, `TestSuddenStop` |
+| Application to portal | A delayed message or a restored copy opens an access again | A revocation keeps its version and is never lowered; a delivery applies only on top of the state it was made for; sessions are dropped when old data is opened | `TestReconcileRefusals`, `TestRevoke`, `TestRestart`, `TestInvariants` |
 | Application to portal | A field nobody approved reaches a guest | Records are read strictly; the structures equal `projections.yaml`; the browser gets no service field | `TestFieldLists`, `TestParse`, `TestGuest` |
 | Letters | Somebody forwards a letter, or a mail scanner opens its links | A letter has no link but the portal's plain address; whoever opens it must sign in | `TestLinks` |
 | Letters | A letter carries text a stranger wrote | It names our own company and employee only, not the guest or the guest's organization | `TestLinks` in `internal/letters` |
 | Application to portal | Calls without a key or guesses it | Keys of 32 random bytes, compared in constant time at every request | `TestKeys`, `TestMatch` |
 | Application to portal | A key stolen from one face is used on the other | The face is a part of the key, and each face has its own Secret | `TestKeys`, `TestOpenRefusals` |
 | Application to portal | Finance's key lists the CRM's records or touches the guests | Each application has its own list of kinds on each face | `TestKinds`, `TestKeys`, `TestGuestsOverHTTP` |
-| Application to portal | Somebody in the cluster listens to the portal or answers in its place | TLS 1.3 only; the application verifies the certificate; the policy admits only the named pods | `TestTLS`, `hack/check-chart.sh` |
+| Application to portal | Somebody in the cluster listens to the portal or answers in its place | TLS 1.3 only; the application verifies the certificate; the policy admits only the named pods, and the port does not open without the keys and the certificate, whether the policy is enforced or not | `TestTLS`, `hack/check-chart.sh` |
 | Portal to cluster | A broken-in portal reaches the CRM, finance or the Kubernetes API | The policy denies everything but the name server, mail and sign-in providers; the pod has no API token | `hack/check-network.sh` on an installation, `hack/check-chart.sh` |
 | Volume | The volume of one face is attached to the other | The database names its face and the program refuses another one | `TestOpenRefusals` in `internal/store` |
 | Volume | A revoked record stays readable in the file | Deleted rows are overwritten, and closing an access empties the write-ahead log before it answers | `TestDeletedLeavesNoTrace`, `TestRevoke` |
@@ -57,6 +58,7 @@ flowchart LR
 
 ## Accepted risks
 
+- On a cluster that does not enforce NetworkPolicy nothing keeps a broken-in portal from opening connections. The README makes `hack/check-network.sh` a required step of every installation.
 - A broken-in portal can still ask the cluster's name server, so data can leave slowly inside the names it asks for. Closing this needs a name server that filters, which Kubernetes policies cannot express.
 - A code can be coaxed out of a guest on a page that imitates the portal. The letter warns about it; a passkey, which a later version adds, closes this way.
 - Somebody with many networks can ask for twelve codes an hour for the address of a guest who has not signed in from this browser before. The guest then waits for up to an hour on a new device; the browsers they used before are not affected.

@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"time"
 
 	_ "modernc.org/sqlite" // the database driver
@@ -47,6 +48,11 @@ type Store struct {
 	files  *os.Root
 	format int
 	now    func() time.Time
+	// completed is the last complete reconciliation since the data was
+	// opened, nil before it. The time in the database does not count: after
+	// a stop it says nothing about what was closed meanwhile, and the clock
+	// of a machine that lost its power may be anywhere.
+	completed atomic.Pointer[time.Time]
 	// codeKey seals the sign-in codes. It is never written down, so a copy
 	// of the file gives no code away.
 	codeKey []byte
@@ -84,11 +90,13 @@ func openWith(ctx context.Context, dir string, f face.Face, steps fs.FS) (*Store
 }
 
 // dsn sets up every connection: a write-ahead log, so readers do not wait
-// for a writer; enforced references; and secure_delete, which overwrites a
+// for a writer; a full sync at every commit, so that nothing the portal has
+// answered for is lost with the power, the closing of an access first of
+// all; enforced references; and secure_delete, which overwrites a
 // deleted row, so a revoked document leaves no trace in the file.
 func dsn(path string) string {
 	q := url.Values{"_txlock": {"immediate"}, "_pragma": {
-		"busy_timeout(5000)", "journal_mode(wal)", "synchronous(normal)", "foreign_keys(1)", "secure_delete(1)", "trusted_schema(0)",
+		"busy_timeout(5000)", "journal_mode(wal)", "synchronous(full)", "foreign_keys(1)", "secure_delete(1)", "trusted_schema(0)",
 	}}
 	return (&url.URL{Scheme: "file", Path: path, RawQuery: q.Encode()}).String()
 }
@@ -112,18 +120,21 @@ func (s *Store) prepare(ctx context.Context, f face.Face, steps fs.FS) error {
 }
 
 // wake drops what must not outlive a stop. The codes are sealed with a key
-// that is gone. The sessions go when the data is older than guests are let
-// in with: this may be a restored copy, and it would bring back a session
-// that was ended since.
+// that is gone. The sessions go when the last reconciliation is older than
+// guests are let in with, or lies ahead of the clock: this may be a restored
+// copy, and it would bring back a session that was ended since.
 func (s *Store) wake(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, `DELETE FROM challenges`); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
-	err := s.Fresh(ctx)
-	if errors.Is(err, ErrOutOfDate) {
-		_, err = s.db.ExecContext(ctx, `DELETE FROM sessions`)
-	}
+	at, err := s.Standing(ctx)
 	if err != nil {
+		return err
+	}
+	if age := s.now().Sub(at.CompletedAt); age >= 0 && age <= FreshFor {
+		return nil
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM sessions`); err != nil {
 		return fmt.Errorf("database: %w", err)
 	}
 	return nil

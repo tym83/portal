@@ -24,7 +24,7 @@ import (
 // never reached.
 type nobody struct{}
 
-func (nobody) Fresh(context.Context) error { return store.ErrOutOfDate }
+func (nobody) Fresh() error { return store.ErrOutOfDate }
 
 func (nobody) NewCode(context.Context, store.Browser, string) (string, error) {
 	return "", store.ErrOutOfDate
@@ -421,7 +421,7 @@ func TestClosedWithOpenTab(t *testing.T) {
 // late is a store whose list of guests went out of date.
 type late struct{ *store.Store }
 
-func (late) Fresh(context.Context) error { return store.ErrOutOfDate }
+func (late) Fresh() error { return store.ErrOutOfDate }
 
 // TestUnavailable: without a fresh list of guests, or without a mail
 // server, nobody is let in, and the page says so.
