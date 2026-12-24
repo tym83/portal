@@ -1,0 +1,7 @@
+/portal
+/web/dist/*
+!/web/dist/.gitkeep
+node_modules/
+*.tsbuildinfo
+/data/
+/.agent-proof/
