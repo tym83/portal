@@ -208,7 +208,7 @@ function Body({ screen, boot, lang, home, session, organization, title, onSessio
   const signIn = <SignIn lang={lang} onSession={onSession} />;
   switch (screen) {
     case "home":
-      return <Home name={boot.names[lang]} company={boot.company} lang={lang} texts={home[lang]} signIn={session === null ? null : signIn} />;
+      return <Home name={boot.names[lang]} company={boot.company} lang={lang} texts={home[lang]} signIn={signIn} />;
     case "sign-in":
       return (
         <>
@@ -286,7 +286,7 @@ interface HomeProps {
   company: string;
   lang: Lang;
   texts: HomeTexts;
-  signIn: ReactElement | null;
+  signIn: ReactElement;
 }
 
 function Home({ name, company, lang, texts, signIn }: HomeProps): ReactElement {

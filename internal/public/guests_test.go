@@ -160,6 +160,9 @@ func TestGuest(t *testing.T) {
 			t.Errorf("a service field reached the browser: %s in %s", inner, w.Body)
 		}
 	}
+	if w := anna.get("/"); w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/w/"+storetest.Acme || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("the first page of a guest: %d %v", w.Code, w.Header())
+	}
 	expect(t, "the sign-out", anna.post("/api/sign-out", fields{}), http.StatusOK, "{}")
 	if _, still := anna.cookies[face.Client.SessionCookieName()]; still {
 		t.Error("the sign-out left the cookie")
