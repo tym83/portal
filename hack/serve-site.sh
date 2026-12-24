@@ -15,7 +15,14 @@ if ! command -v go >/dev/null; then
   tar -xzf "$dir/go.tar.gz" -C "$dir"
   export PATH="$dir/go/bin:$PATH"
 fi
-corepack enable
+# Newer Node images come without corepack; the version is the one that
+# web/package.json pins.
+if command -v corepack >/dev/null; then
+  corepack enable
+elif ! command -v pnpm >/dev/null; then
+  pin=$(node -p 'require("./web/package.json").packageManager.split("+")[0]')
+  npm install --global --ignore-scripts "$pin"
+fi
 (cd web && pnpm install --frozen-lockfile && pnpm build)
 CGO_ENABLED=0 go build -o portal ./cmd/portal
 PORTAL_LISTEN=127.0.0.1:$port PORTAL_DATA_DIR=$(mktemp -d) exec ./portal --face="$face"
