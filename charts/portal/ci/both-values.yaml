@@ -1,7 +1,9 @@
 faces:
-  client: {enabled: true, host: clients.example.com, keysSecret: client-keys}
-  partner: {enabled: true, host: partners.example.com, keysSecret: partner-keys}
+  client: {enabled: true, host: clients.example.com, keysSecret: client-keys, mail: {from: portal@clients.example.com, credentialsSecret: client-mail}}
+  partner: {enabled: true, host: partners.example.com, keysSecret: partner-keys, mail: {from: portal@partners.example.com, credentialsSecret: partner-mail}}
 brandConfigMap: brand
+mail: {host: mail.example.com}
+trustedProxies: [10.244.0.0/16]
 ingress: {className: nginx}
 networkPolicy:
   ingressFrom:

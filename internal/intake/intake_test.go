@@ -72,8 +72,8 @@ func TestKeys(t *testing.T) {
 		code    int
 		body    string
 	}{
-		{"the CRM", client, status, "Bearer " + crm, http.StatusOK, `{"face":"client","app":"crm","kinds":["organization","member","document","request","message"],"format":1}`},
-		{"finance", client, status, "Bearer " + finance, http.StatusOK, `{"face":"client","app":"finance","kinds":["invoice"],"format":1}`},
+		{"the CRM", client, status, "Bearer " + crm, http.StatusOK, `{"face":"client","app":"crm","kinds":["organization","member","document","request","message"],"format":2}`},
+		{"finance", client, status, "Bearer " + finance, http.StatusOK, `{"face":"client","app":"finance","kinds":["invoice"],"format":2}`},
 		{"the CRM's own kind", client, documents, "Bearer " + crm, http.StatusOK, `[]`},
 		{"finance's own kind", client, invoices, "Bearer " + finance, http.StatusOK, `[]`},
 		{"the CRM asks for invoices", client, invoices, "Bearer " + crm, http.StatusForbidden, "kindNotAllowed"},

@@ -17,10 +17,27 @@ faces:
     # replaced. Make a key with: portal key --face=client --app=crm
     # Required.
     keysSecret: ""
+    # Each face has an account of its own at the mail server: the address
+    # letters come from, and a Secret with username and password.
+    mail: {from: "", credentialsSecret: ""}
   partner:
     enabled: false
     host: ""
     keysSecret: ""
+    mail: {from: "", credentialsSecret: ""}
+
+# The mail server the sign-in codes go through. It must offer STARTTLS, or
+# TLS from the start on port 465. The port, and the way out to the server,
+# are in networkPolicy.mail. Without a server nobody can sign in.
+mail:
+  host: ""
+
+# The networks of the ingress controller's pods. The portal counts requests
+# by the visitor's address, and believes X-Forwarded-For only from these.
+# Required: without them all the visitors would share one limit, and one of
+# them could use it up.
+trustedProxies: []
+# - 10.244.0.0/16
 
 # The installation's names, logos and colours: a ConfigMap with brand.yaml
 # and the pictures it names. Empty: the neutral look.

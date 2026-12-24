@@ -3,6 +3,10 @@
 {{- if not (has $face (list "client" "partner")) }}{{ fail (printf "faces.%s: a face is client or partner" $face) }}{{ end }}
 {{- $id := list $ $face }}
 {{- $name := include "portal.name" $id }}
+{{- if not $.Values.trustedProxies }}{{ fail "trustedProxies is required: the visitors come through an Ingress, and without the networks of its pods they would share one limit of requests" }}{{ end }}
+{{- range $.Values.trustedProxies }}
+{{- if hasSuffix "/0" . }}{{ fail (printf "trustedProxies: %s is every address, so a visitor could name any network as their own" .) }}{{ end }}
+{{- end }}
 {{- $host := required (printf "faces.%s.host is required" $face) $f.host }}
 ---
 apiVersion: v1
@@ -64,6 +68,20 @@ spec:
             - {name: PORTAL_DATA_DIR, value: /data}
             - {name: PORTAL_KEYS_DIR, value: /etc/portal/keys}
             - {name: PORTAL_TLS_DIR, value: /etc/portal/tls}
+            {{- with $.Values.trustedProxies }}
+            - {name: PORTAL_TRUSTED_PROXIES, value: {{ join "," . | quote }}}
+            {{- end }}
+            {{- if $.Values.mail.host }}
+            - {name: PORTAL_SMTP_HOST, value: {{ $.Values.mail.host | quote }}}
+            - {name: PORTAL_SMTP_PORT, value: {{ $.Values.networkPolicy.mail.port | quote }}}
+            - {name: PORTAL_MAIL_FROM, value: {{ required (printf "faces.%s.mail.from is required with mail.host" $face) $f.mail.from | quote }}}
+            {{- with $f.mail.credentialsSecret }}
+            - name: PORTAL_SMTP_USER
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: username}}
+            - name: PORTAL_SMTP_PASSWORD
+              valueFrom: {secretKeyRef: {name: {{ . }}, key: password}}
+            {{- end }}
+            {{- end }}
             {{- if $.Values.brandConfigMap }}
             - {name: PORTAL_BRAND_FILE, value: /etc/portal/brand/brand.yaml}
             {{- end }}

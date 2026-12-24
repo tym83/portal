@@ -3,6 +3,7 @@ package config_test
 import (
 	"io"
 	"maps"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -23,7 +24,7 @@ func TestRead(t *testing.T) {
 		Face: face.Partner, Origin: "https://partners.example.com", Listen: ":8080", InternalListen: ":8443",
 		DataDir: "/data", BrandFile: "/brand/brand.yaml", KeysDir: "/keys", TLSDir: "/tls",
 	}
-	if err != nil || c != want || !c.HTTPS() {
+	if err != nil || !reflect.DeepEqual(c, want) || !c.HTTPS() {
 		t.Fatalf("got %+v, %v", c, err)
 	}
 	c, err = read([]string{"--face", "client"}, map[string]string{"PORTAL_DATA_DIR": "data"})
@@ -57,5 +58,29 @@ func TestRefusals(t *testing.T) {
 				t.Fatalf("got %v, want an error with %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestMailAndProxies(t *testing.T) {
+	good := map[string]string{
+		"PORTAL_DATA_DIR": "/data", "PORTAL_PUBLIC_URL": "https://clients.example.com",
+		"PORTAL_SMTP_HOST": "mail.example.com", "PORTAL_SMTP_USER": "u", "PORTAL_SMTP_PASSWORD": "p", "PORTAL_MAIL_FROM": "Portal@example.com",
+		"PORTAL_TRUSTED_PROXIES": "10.1.2.3/8, fd00::/8",
+	}
+	c, err := read([]string{"--face=client"}, good)
+	if err != nil || c.Mail.Addr() != "mail.example.com:587" || c.Mail.HeloName != "clients.example.com" || c.MailFrom != "portal@example.com" {
+		t.Fatalf("mail %+v from %q, %v", c.Mail, c.MailFrom, err)
+	}
+	if len(c.Proxies) != 2 || c.Proxies[0].String() != "10.0.0.0/8" {
+		t.Errorf("proxies %v", c.Proxies)
+	}
+	for key, value := range map[string]string{
+		"PORTAL_MAIL_FROM": "", "PORTAL_SMTP_PORT": "x", "PORTAL_SMTP_PASSWORD": "", "PORTAL_TRUSTED_PROXIES": "10.0.0.1",
+	} {
+		env := maps.Clone(good)
+		env[key] = value
+		if _, err := read([]string{"--face=client"}, env); err == nil || !strings.Contains(err.Error(), key) {
+			t.Errorf("%s=%q: %v", key, value, err)
+		}
 	}
 }

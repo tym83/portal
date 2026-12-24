@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Builds the portal and serves a face with the neutral look, for the site
-# check: hack/serve-site.sh <face> <port>. The container of the check has no
+# Builds the portal and serves a face with the neutral look and an invented
+# guest (hack/demo), for the site check: hack/serve-site.sh <face> <port>. The container of the check has no
 # Go, so it is fetched there, pinned by its checksum.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -24,5 +24,4 @@ elif ! command -v pnpm >/dev/null; then
   npm install --global --ignore-scripts "$pin"
 fi
 (cd web && pnpm install --frozen-lockfile && pnpm build)
-CGO_ENABLED=0 go build -o portal ./cmd/portal
-PORTAL_LISTEN=127.0.0.1:$port PORTAL_DATA_DIR=$(mktemp -d) exec ./portal --face="$face"
+exec go run ./hack/demo --face="$face" --listen="127.0.0.1:$port"
