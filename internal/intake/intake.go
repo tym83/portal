@@ -27,8 +27,24 @@ type Keys interface {
 
 // Data is what an owner application may do with the store.
 type Data interface {
+	Publisher
+	Guests
+}
+
+// Publisher is what every owner application does.
+type Publisher interface {
 	Inventory(ctx context.Context, a projection.App, k projection.Kind) ([]store.Entry, error)
+	Published(ctx context.Context, a projection.App, k projection.Kind, key string) ([]byte, error)
 	Format() int
+}
+
+// Guests is what the application does that keeps the memberships.
+type Guests interface {
+	Standing(ctx context.Context) (store.Standing, error)
+	Members(ctx context.Context) ([]store.MemberEntry, error)
+	Revocations(ctx context.Context) ([]store.Revocation, error)
+	Reconcile(ctx context.Context, a projection.App, d store.Delivery) error
+	Revoke(ctx context.Context, r store.Revocation) error
 }
 
 type server struct {
@@ -44,6 +60,12 @@ func New(f face.Face, k Keys, d Data, log *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+Prefix+"status", s.as(s.status))
 	mux.HandleFunc("GET "+Prefix+"projections/{kind}", s.as(s.inventory))
+	mux.HandleFunc("GET "+Prefix+"projections/{kind}/{key}", s.as(s.published))
+	mux.HandleFunc("GET "+Prefix+"reconciliations", s.guests(s.standing))
+	mux.HandleFunc("POST "+Prefix+"reconciliations", s.guests(s.reconcile))
+	mux.HandleFunc("GET "+Prefix+"members", s.guests(s.members))
+	mux.HandleFunc("GET "+Prefix+"revocations", s.guests(s.revocations))
+	mux.HandleFunc("POST "+Prefix+"revocations", s.guests(s.revoke))
 	mux.HandleFunc("/", s.as(func(w http.ResponseWriter, _ *http.Request, _ projection.App) {
 		problem.Write(w, http.StatusNotFound, "notFound", "There is no such address.")
 	}))
@@ -81,7 +103,7 @@ func (s *server) status(w http.ResponseWriter, _ *http.Request, app projection.A
 func (s *server) inventory(w http.ResponseWriter, r *http.Request, app projection.App) {
 	kind := projection.Kind(r.PathValue("kind"))
 	if !projection.Allowed(app, s.face, kind) {
-		problem.Write(w, http.StatusForbidden, "kindNotAllowed", "This application does not publish this kind of record here.")
+		refuseKind(w)
 		return
 	}
 	list, err := s.data.Inventory(r.Context(), app, kind)
