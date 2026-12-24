@@ -1,0 +1,3 @@
+# esbuild ships its binary as a package; its install script is not needed.
+allowBuilds:
+  esbuild: false
