@@ -159,7 +159,7 @@ export async function signIn(page: Page, email: string): Promise<void> {
   await page.getByLabel("Code from the letter").or(page.getByLabel("Your work email")).waitFor();
   await page.getByLabel("Code from the letter").fill(await ask(page, email));
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Now", level: 1 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible();
 }
 
 export async function comeBack(page: Page): Promise<void> {

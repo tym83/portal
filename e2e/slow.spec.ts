@@ -54,6 +54,6 @@ test("without the CRM the portal lets nobody in, and comes back by itself @out-o
   await stranger.goto(process.env["PORTAL_URL"] ?? "");
   await expect(stranger.getByRole("heading", { name: "The portal is not available right now" })).toBeVisible();
   console.log("START THE CRM NOW");
-  await expect(page.getByRole("heading", { name: "Now", level: 1 })).toBeVisible({ timeout: 6 * minute });
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeVisible({ timeout: 6 * minute });
   await expect(page.getByText("Vera Sales").or(page.getByText("Tim Admin"))).toBeVisible();
 });

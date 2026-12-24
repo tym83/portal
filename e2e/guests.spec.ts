@@ -57,7 +57,7 @@ test("an invited person signs in with a code from the mail", async ({ page }) =>
   await fits(page);
   await page.getByLabel("Code from the letter").fill(code);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await expect(page.getByRole("heading", { name: "Now", level: 1 })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeFocused();
   await expect(page.getByText(acme.name, { exact: true })).toBeVisible();
   await expect(page.getByText("Vera Sales, Account manager")).toBeVisible();
   await expect(page.getByRole("link", { name: "vera@seller.example" })).toBeVisible();
@@ -105,7 +105,7 @@ test("a wrong code is refused, and the keyboard alone is enough @keyboard", asyn
   // The wrong code is selected, so typing replaces it.
   await page.keyboard.type(right);
   await press(["Enter"]);
-  await expect(page.getByRole("heading", { name: "Now", level: 1 })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Now", exact: true, level: 1 })).toBeFocused();
 });
 
 test("a person who was not invited cannot tell it from the answers", async ({ page }) => {
