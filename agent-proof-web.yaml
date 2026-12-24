@@ -1,10 +1,12 @@
-# The site check of agent-proof opens the first page of a face in both
-# languages and themes, from 320 to 1440 px wide.
+# The site check of agent-proof opens the first page of a face and the first
+# screen of a signed-in guest (hack/demo) in both languages and themes, from
+# 320 to 1440 px wide.
 apiVersion: agent-proof.dev/v1
 kind: WebCheck
 baseURL: http://127.0.0.1:4173
 routes:
   - {path: /, name: home}
+  - {path: /w/demo, name: now}
 themes:
   - {name: en-light, colorScheme: light, localStorage: {portal.lang: en}}
   - {name: en-dark, colorScheme: dark, localStorage: {portal.lang: en}}
