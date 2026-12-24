@@ -1,0 +1,143 @@
+{{- range $face, $f := .Values.faces }}
+{{- if $f.enabled }}
+{{- if not (has $face (list "client" "partner")) }}{{ fail (printf "faces.%s: a face is client or partner" $face) }}{{ end }}
+{{- $id := list $ $face }}
+{{- $name := include "portal.name" $id }}
+{{- $host := required (printf "faces.%s.host is required" $face) $f.host }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ $name }}
+  labels: {{- include "portal.labels" $id | nindent 4 }}
+  annotations:
+    helm.sh/resource-policy: keep
+spec:
+  accessModes: [ReadWriteOnce]
+  {{- with $.Values.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $.Values.persistence.size }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: {{- include "portal.labels" $id | nindent 4 }}
+spec:
+  # One process writes the database; the old one stops before the new starts.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {{- include "portal.selector" $id | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "portal.labels" $id | nindent 8 }}
+    spec:
+      # The portal has no business with the Kubernetes API.
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      {{- with $.Values.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: portal
+          image: "{{ $.Values.image.repository }}:{{ $.Values.image.tag | default $.Chart.AppVersion }}"
+          imagePullPolicy: {{ $.Values.image.pullPolicy }}
+          args: ["--face={{ $face }}"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: PORTAL_LISTEN, value: "0.0.0.0:8080"}
+            - {name: PORTAL_INTERNAL_LISTEN, value: "0.0.0.0:8443"}
+            - {name: PORTAL_PUBLIC_URL, value: "https://{{ $host }}"}
+            - {name: PORTAL_DATA_DIR, value: /data}
+            - {name: PORTAL_KEYS_DIR, value: /etc/portal/keys}
+            - {name: PORTAL_TLS_DIR, value: /etc/portal/tls}
+            {{- if $.Values.brandConfigMap }}
+            - {name: PORTAL_BRAND_FILE, value: /etc/portal/brand/brand.yaml}
+            {{- end }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: internal, containerPort: 8443}
+          readinessProbe:
+            httpGet: {path: /readyz, port: http}
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 30
+          resources: {{- toYaml $.Values.resources | nindent 12 }}
+          volumeMounts:
+            - {name: data, mountPath: /data}
+            - {name: keys, mountPath: /etc/portal/keys, readOnly: true}
+            - {name: tls, mountPath: /etc/portal/tls, readOnly: true}
+            {{- if $.Values.brandConfigMap }}
+            - {name: brand, mountPath: /etc/portal/brand, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: {{ $name }}}
+        - name: keys
+          secret: {secretName: {{ required (printf "faces.%s.keysSecret is required" $face) $f.keysSecret }}, defaultMode: 0440}
+        - name: tls
+          secret: {secretName: {{ include "portal.tlsSecret" $id }}, defaultMode: 0440}
+        {{- with $.Values.brandConfigMap }}
+        - name: brand
+          configMap: {name: {{ . }}}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels: {{- include "portal.labels" $id | nindent 4 }}
+spec:
+  selector: {{- include "portal.selector" $id | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+# For the owner applications only; no Ingress points here.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-internal
+  labels: {{- include "portal.labels" $id | nindent 4 }}
+spec:
+  selector: {{- include "portal.selector" $id | nindent 4 }}
+  ports:
+    - {name: https, port: 443, targetPort: internal}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels: {{- include "portal.labels" $id | nindent 4 }}
+  {{- with $.Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $.Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  tls:
+    - hosts: [{{ $host }}]
+      secretName: {{ $name }}-tls
+  rules:
+    - host: {{ $host }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: {{ $name }}, port: {name: http}}
+{{- end }}
+{{- end }}

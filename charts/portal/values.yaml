@@ -1,0 +1,79 @@
+image:
+  repository: ghcr.io/tym83/portal
+  # The chart's appVersion when empty.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Each face is a process of its own with its own address, volume and keys.
+# A company without partners leaves the partner face off.
+faces:
+  client:
+    enabled: true
+    # The address guests open, for example clients.example.com. Required.
+    host: ""
+    # A Secret with the keys of the owner applications: crm.current and, if
+    # used, finance.current; crm.next and finance.next while a key is being
+    # replaced. Make a key with: portal key --face=client --app=crm
+    # Required.
+    keysSecret: ""
+  partner:
+    enabled: false
+    host: ""
+    keysSecret: ""
+
+# The installation's names, logos and colours: a ConfigMap with brand.yaml
+# and the pictures it names. Empty: the neutral look.
+brandConfigMap: ""
+
+ingress:
+  className: ""
+  annotations: {}
+
+# The certificate of the internal listener.
+internalTLS:
+  # cert-manager makes a certificate authority of this release and a
+  # certificate for each face; an owner application verifies them with
+  # ca.crt of the Secret <release>-internal-ca.
+  certManager: true
+  # Without cert-manager: Secrets with tls.crt and tls.key, by face.
+  existingSecrets: {client: "", partner: ""}
+
+persistence:
+  size: 5Gi
+  storageClass: ""
+
+resources:
+  requests: {cpu: 10m, memory: 64Mi}
+  limits: {memory: 256Mi}
+
+# What may reach the portal and what the portal may reach. Everything that
+# is not listed is denied, the owner applications and the Kubernetes API
+# among it: they open the connections, the portal never does.
+networkPolicy:
+  # The ingress controller, as NetworkPolicy peers. Required.
+  ingressFrom: []
+  # - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+  #   podSelector: {matchLabels: {app.kubernetes.io/name: ingress-nginx}}
+
+  # The pods of the CRM and of finance, the only ones let to the internal
+  # port. Each needs a podSelector beside the namespaceSelector.
+  internalFrom: []
+  # - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: crm}}
+  #   podSelector: {matchLabels: {app: crm}}
+
+  # The cluster's name server.
+  dns:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+      podSelector: {matchLabels: {k8s-app: kube-dns}}
+
+  # The mail server: peers and the port. No peers: no way out.
+  mail:
+    to: []
+    # - ipBlock: {cidr: 192.0.2.25/32}
+    port: 587
+
+  # The sign-in providers' addresses, reached over HTTPS.
+  signIn:
+    to: []
+    # - ipBlock: {cidr: 192.0.2.0/24}

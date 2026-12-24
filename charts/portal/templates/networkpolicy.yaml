@@ -1,0 +1,43 @@
+{{- $np := .Values.networkPolicy }}
+{{- range $np.internalFrom }}
+{{- if not (and .podSelector .namespaceSelector) }}{{ fail "networkPolicy.internalFrom: name the application's pods with namespaceSelector and podSelector" }}{{ end }}
+{{- end }}
+# One policy for the pods of both faces: whatever is not named is denied.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-portal
+  labels:
+    app.kubernetes.io/name: portal
+    app.kubernetes.io/instance: {{ .Release.Name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: portal
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from: {{- toYaml (required "networkPolicy.ingressFrom is required: name the ingress controller" (default nil $np.ingressFrom)) | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: http}
+    # An empty list of peers would mean anybody, so the rule is left out.
+    {{- with $np.internalFrom }}
+    - from: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: internal}
+    {{- end }}
+  egress:
+    - to: {{- toYaml (required "networkPolicy.dns is required" (default nil $np.dns)) | nindent 8 }}
+      ports:
+        - {protocol: UDP, port: 53}
+        - {protocol: TCP, port: 53}
+    {{- with $np.mail.to }}
+    - to: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: {{ $np.mail.port }}}
+    {{- end }}
+    {{- with $np.signIn.to }}
+    - to: {{- toYaml . | nindent 8 }}
+      ports:
+        - {protocol: TCP, port: 443}
+    {{- end }}

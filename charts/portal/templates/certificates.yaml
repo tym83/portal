@@ -1,0 +1,46 @@
+{{- if .Values.internalTLS.certManager }}
+{{- $release := .Release.Name }}
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $release }}-internal-selfsigned
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $release }}-internal-ca
+spec:
+  isCA: true
+  commonName: {{ $release }}-internal-ca
+  secretName: {{ $release }}-internal-ca
+  duration: 87600h
+  privateKey: {algorithm: ECDSA, size: 256}
+  issuerRef: {name: {{ $release }}-internal-selfsigned, kind: Issuer}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: {{ $release }}-internal
+spec:
+  ca: {secretName: {{ $release }}-internal-ca}
+{{- range $face, $f := .Values.faces }}
+{{- if $f.enabled }}
+{{- $name := include "portal.name" (list $ $face) }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ $name }}-internal
+spec:
+  secretName: {{ include "portal.tlsSecret" (list $ $face) }}
+  dnsNames:
+    - {{ $name }}-internal.{{ $.Release.Namespace }}.svc
+  duration: 2160h
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  usages: [server auth]
+  issuerRef: {name: {{ $release }}-internal, kind: Issuer}
+{{- end }}
+{{- end }}
+{{- end }}

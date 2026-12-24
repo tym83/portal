@@ -1,0 +1,6 @@
+apiVersion: v2
+name: portal
+description: Shows a company's clients and its partners what the company has published for them
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

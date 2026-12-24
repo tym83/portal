@@ -1,0 +1,13 @@
+faces:
+  client: {enabled: true, host: clients.example.com, keysSecret: client-keys}
+  partner: {enabled: true, host: partners.example.com, keysSecret: partner-keys}
+brandConfigMap: brand
+ingress: {className: nginx}
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}
+  internalFrom:
+    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: crm}}
+      podSelector: {matchLabels: {app: crm}}
+  mail:
+    to: [{ipBlock: {cidr: 192.0.2.25/32}}]
