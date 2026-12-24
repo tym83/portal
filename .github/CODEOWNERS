@@ -11,3 +11,4 @@ Makefile @tym83
 /.golangci.yml @tym83
 **/testutil/ @tym83
 **/testing/ @tym83
+/.agent-proof.yaml @tym83
