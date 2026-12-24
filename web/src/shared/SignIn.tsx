@@ -34,6 +34,8 @@ function saveAsked(email: string): void {
  *  follow the language. */
 interface Trouble {
   code: string;
+  /** Whether it was a request for a code. */
+  asking: boolean;
   minutes: number;
 }
 
@@ -48,7 +50,7 @@ function words(t: SignInTexts, trouble: Trouble): string {
     case "noCode":
       return t.noCode;
     case "tooOften":
-      return t.tooOften(Math.max(1, trouble.minutes));
+      return (trouble.asking ? t.tooManyCodes : t.tooOften)(Math.max(1, trouble.minutes));
     case "unavailable":
       return t.unavailable;
     default:
@@ -84,7 +86,7 @@ export function SignIn({ lang, onSession }: Props): ReactElement {
     moved.current = true;
   }, [asked]);
 
-  async function attempt(work: () => Promise<void>): Promise<void> {
+  async function attempt(asking: boolean, work: () => Promise<void>): Promise<void> {
     if (busy) {
       return;
     }
@@ -94,7 +96,7 @@ export function SignIn({ lang, onSession }: Props): ReactElement {
     try {
       await work();
     } catch (e) {
-      setTrouble(e instanceof Refusal ? { code: e.code, minutes: e.minutes } : { code: "", minutes: 0 });
+      setTrouble(e instanceof Refusal ? { code: e.code, asking, minutes: e.minutes } : { code: "", asking, minutes: 0 });
       field.current?.focus();
       field.current?.select();
     }
@@ -102,7 +104,7 @@ export function SignIn({ lang, onSession }: Props): ReactElement {
   }
 
   async function ask(): Promise<void> {
-    await attempt(async () => {
+    await attempt(true, async () => {
       await api.askCode(email.trim(), lang);
       saveAsked(email.trim());
       setAgain(asked);
@@ -112,7 +114,7 @@ export function SignIn({ lang, onSession }: Props): ReactElement {
   }
 
   async function enter(): Promise<void> {
-    await attempt(async () => {
+    await attempt(false, async () => {
       const s = await api.signIn(code);
       saveAsked("");
       onSession(s);
@@ -166,6 +168,20 @@ export function SignIn({ lang, onSession }: Props): ReactElement {
           <button type="submit" className="main" aria-disabled={busy}>
             {busy ? t.asking : t.ask}
           </button>
+          {trouble?.code === "tooOften" && (
+            <p className="other">
+              <button
+                type="button"
+                className="plain"
+                onClick={() => {
+                  setTrouble(null);
+                  setAsked(true);
+                }}
+              >
+                {t.haveCode}
+              </button>
+            </p>
+          )}
         </form>
       </section>
     );

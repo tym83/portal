@@ -77,7 +77,7 @@ func TestSuddenStop(t *testing.T) {
 	if got, err := after.Revocations(t.Context()); err != nil || len(got) != 1 || got[0] != (Revocation{"m-anna", 2}) {
 		t.Errorf("the closings are %v, %v", got, err)
 	}
-	if err := after.Reconcile(t.Context(), projection.CRM, c.delivery(organization, anna, boris)); !errors.Is(err, ErrRevoked) {
+	if _, err := after.Reconcile(t.Context(), projection.CRM, c.delivery(organization, anna, boris)); !errors.Is(err, ErrRevoked) {
 		t.Errorf("the old list opens the closed access: %v", err)
 	}
 	delete(c.records, string(projection.Member)+"m-anna")

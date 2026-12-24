@@ -6,6 +6,7 @@ import (
 	"maps"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,19 +24,10 @@ func TestReconcileRefusals(t *testing.T) {
 	}{
 		{"another base", func(_ *crm, d *Delivery) { d.Base = "mark-7" }, ErrOtherBase},
 		{"something is missing", func(_ *crm, d *Delivery) { d.Put = d.Put[:len(d.Put)-1] }, ErrIncomplete},
-		{"another hash", func(_ *crm, d *Delivery) { d.Put[0].Hash = projection.Hash(nil) }, ErrBadRecord},
-		{"an unknown field", func(c *crm, d *Delivery) {
-			d.Put = append(d.Put, record(c.t, projection.Organization, "x", "x", 0, map[string]string{"name": "X", "probability": "90"}))
-		}, ErrBadRecord},
 		{"a kind that is not delivered so", func(c *crm, d *Delivery) {
 			d.Put = append(d.Put, record(c.t, projection.Document, "x", "acme", 0, map[string]string{}))
 		}, ErrBadRecord},
-		{"a member of nobody", func(c *crm, d *Delivery) { d.Put = append(d.Put, c.member("x", "nobody", "x@x.example", 1, later)) }, ErrBadRecord},
-		{"another address for a membership", func(c *crm, d *Delivery) {
-			d.Put = []Record{c.member("m-anna", "acme", "mallory@evil.example", 2, later)}
-		}, ErrBadRecord},
-		{"another organization for a membership", func(c *crm, d *Delivery) { d.Put = []Record{c.member("m-anna", "bridgewell", annaMail, 2, later)} }, ErrBadRecord},
-		{"a lower version", func(c *crm, d *Delivery) { d.Put = []Record{c.member("m-boris", "bridgewell", borisMail, 1, later)} }, ErrBadRecord},
+		{"something is left over", func(_ *crm, d *Delivery) { d.Expect[projection.Member] = projection.Hash(nil) }, ErrIncomplete},
 		{"an access that is closed", func(c *crm, d *Delivery) {
 			d.Put = append(d.Put, c.member("m-closed", "acme", "c@acme.example", 3, later))
 		}, ErrRevoked},
@@ -54,7 +46,7 @@ func TestReconcileRefusals(t *testing.T) {
 			d := x.delivery(x.organization("acme"), x.organization("bridgewell"), x.member("m-anna", "acme", annaMail, 1, later), boris,
 				x.member("m-new", "acme", "new@acme.example", 1, later))
 			c.spoil(x, &d)
-			if err := s.Reconcile(t.Context(), projection.CRM, d); !errors.Is(err, c.want) {
+			if _, err := s.Reconcile(t.Context(), projection.CRM, d); !errors.Is(err, c.want) {
 				t.Fatalf("%v, want %v", err, c.want)
 			}
 			after, err := s.Members(t.Context())
@@ -63,6 +55,97 @@ func TestReconcileRefusals(t *testing.T) {
 			}
 			if at, err := s.Standing(t.Context()); err != nil || at.Mark != "mark-2" {
 				t.Errorf("the mark is %q, %v", at.Mark, err)
+			}
+		})
+	}
+}
+
+// TestRefusedRecords: a record outside of the rules is left out and named.
+// The other records of the delivery arrive, closings among them, everybody
+// else is let in, and what the portal had of the refused one stays as it was.
+func TestRefusedRecords(t *testing.T) {
+	later := t0.Add(24 * time.Hour)
+	with := func(r Record, change func(*Record)) Record { change(&r); return r }
+	person := func(t *testing.T, name, email string) Record {
+		t.Helper()
+		return record(t, projection.Member, "x", "acme", 2, projection.MemberRecord{Name: name, Email: email, Role: "member", ExpiresAt: later.Format(time.RFC3339), State: projection.Active})
+	}
+	for _, c := range []struct {
+		name string
+		bad  func(t *testing.T, c *crm) []Record
+		want string
+	}{
+		{"a name of two lines", func(t *testing.T, _ *crm) []Record {
+			t.Helper()
+			return []Record{person(t, "Anna\nK", "x@acme.example")}
+		}, "one line"},
+		{"a long name", func(t *testing.T, _ *crm) []Record {
+			t.Helper()
+			return []Record{person(t, strings.Repeat("a", 301), "x@acme.example")}
+		}, "one line"},
+		{"an address in upper case", func(t *testing.T, _ *crm) []Record { t.Helper(); return []Record{person(t, "X", "X@acme.example")} }, "email"},
+		{"another hash", func(t *testing.T, _ *crm) []Record {
+			t.Helper()
+			return []Record{with(person(t, "X", "x@acme.example"), func(r *Record) { r.Hash = projection.Hash(nil) })}
+		}, "another hash"},
+		{"an unknown field", func(t *testing.T, _ *crm) []Record {
+			t.Helper()
+			return []Record{record(t, projection.Organization, "x", "x", 0, map[string]string{"name": "X", "probability": "90"})}
+		}, "unknown field"},
+		{"an organization with its member", func(t *testing.T, c *crm) []Record {
+			t.Helper()
+			return []Record{record(t, projection.Organization, "x", "x", 0, projection.OrganizationRecord{Phase: "sale", Language: "en"}), c.member("mx", "x", "x@x.example", 1, later)}
+		}, "name is empty"},
+		{"a member of nobody", func(_ *testing.T, c *crm) []Record { return []Record{c.member("x", "nobody", "x@x.example", 1, later)} }, "not here"},
+		{"a member without a version", func(_ *testing.T, c *crm) []Record { return []Record{c.member("x", "acme", "x@x.example", 0, later)} }, "a version"},
+		{"a second membership of one guest", func(_ *testing.T, c *crm) []Record { return []Record{c.member("x", "acme", annaMail, 1, later)} }, "another membership"},
+		{"another address for a membership", func(_ *testing.T, c *crm) []Record {
+			return []Record{c.member("m-boris", "bridgewell", "mallory@evil.example", 4, later)}
+		}, "keeps its address"},
+		{"another organization for a membership", func(_ *testing.T, c *crm) []Record { return []Record{c.member("m-boris", "acme", borisMail, 4, later)} }, "keeps its address"},
+		{"a lower version", func(_ *testing.T, c *crm) []Record {
+			return []Record{c.member("m-boris", "bridgewell", borisMail, 1, later)}
+		}, "lower version"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s, x := twoGuests(t)
+			boris := x.member("m-boris", "bridgewell", borisMail, 3, later)
+			x.deliver(x.organization("acme"), x.organization("bridgewell"), x.member("m-anna", "acme", annaMail, 1, later), boris, x.member("m-old", "acme", "old@acme.example", 1, later))
+			anna, session := s.enterAs(t, "phone", annaMail), s.enterAs(t, "laptop", borisMail)
+			bad := c.bad(t, x)
+			want := []Record{x.organization("acme"), x.organization("bridgewell"), x.member("m-anna", "acme", annaMail, 1, later), x.member("m-new", "acme", "new@acme.example", 1, later)}
+			if bad[0].Key != "m-boris" {
+				want = append(want, boris)
+			}
+			refused, err := s.Reconcile(t.Context(), projection.CRM, x.delivery(append(want, bad...)...))
+			if err != nil || len(refused) != len(bad) {
+				t.Fatalf("refused %+v, %v", refused, err)
+			}
+			if r := refused[0]; r.Kind != bad[0].Kind || r.Key != bad[0].Key || !strings.Contains(r.Reason, c.want) || strings.ContainsAny(r.Reason, "@\n") {
+				t.Errorf("the refusal is %+v, want %q", r, c.want)
+			}
+			if at, err := s.Standing(t.Context()); err != nil || at.Mark != "mark-3" {
+				t.Errorf("the mark is %q, %v", at.Mark, err)
+			}
+			members := map[string]int64{}
+			list, err := s.Members(t.Context())
+			for _, m := range list {
+				members[m.Key] = m.Version
+			}
+			if err != nil || !maps.Equal(members, map[string]int64{"m-anna": 1, "m-boris": 3, "m-new": 1}) {
+				t.Errorf("the members are %v, %v", members, err)
+			}
+			if err := errors.Join(s.sees(t, anna, "acme"), s.sees(t, session, "bridgewell")); err != nil {
+				t.Errorf("a guest is shut out: %v", err)
+			}
+			// What was refused can still be closed.
+			if err := s.Revoke(t.Context(), Revocation{bad[0].Key, 1}); err != nil {
+				t.Error(err)
+			}
+			if _, stays := members["m-boris"]; stays && bad[0].Key == "m-boris" {
+				if err := s.sees(t, session, "bridgewell"); !errors.Is(err, ErrNotFound) {
+					t.Errorf("the closing: %v", err)
+				}
 			}
 		})
 	}
@@ -98,7 +181,7 @@ func TestRevoke(t *testing.T) {
 	}
 	for _, version := range []int64{1, 2} {
 		d := c.delivery(organization, c.member("m", "acme", mark, version, until))
-		if err := s.Reconcile(t.Context(), projection.CRM, d); !errors.Is(err, ErrRevoked) {
+		if _, err := s.Reconcile(t.Context(), projection.CRM, d); !errors.Is(err, ErrRevoked) {
 			t.Errorf("version %d opens the closed access: %v", version, err)
 		}
 	}
@@ -241,7 +324,10 @@ func playStore(t *testing.T, rnd *rand.Rand) {
 			}
 			next[id] = model{latest[id], now.Add(time.Duration(1+rnd.IntN(72)) * time.Hour)}
 			d := c.delivery(records(next)...)
-			err := s.Reconcile(t.Context(), projection.CRM, d)
+			refused, err := s.Reconcile(t.Context(), projection.CRM, d)
+			if len(refused) != 0 {
+				t.Fatalf("step %d: refused %+v", step, refused)
+			}
 			if latest[id] <= closed[id] {
 				if !errors.Is(err, ErrRevoked) {
 					t.Fatalf("step %d: %s came back at version %d, closed at %d: %v", step, id, latest[id], closed[id], err)
@@ -269,7 +355,7 @@ func playStore(t *testing.T, rnd *rand.Rand) {
 		case 3: // a message from the past arrives
 			if len(old) > 0 {
 				d := old[rnd.IntN(len(old))]
-				if err := s.Reconcile(t.Context(), projection.CRM, d); !errors.Is(err, ErrOtherBase) {
+				if _, err := s.Reconcile(t.Context(), projection.CRM, d); !errors.Is(err, ErrOtherBase) {
 					t.Fatalf("step %d: an old delivery: %v", step, err)
 				}
 			}

@@ -94,8 +94,8 @@ func (c *crm) name(n int) string {
 
 func (c *crm) deliver(want ...Record) {
 	c.t.Helper()
-	if err := c.s.Reconcile(c.t.Context(), projection.CRM, c.delivery(want...)); err != nil {
-		c.t.Fatal(err)
+	if refused, err := c.s.Reconcile(c.t.Context(), projection.CRM, c.delivery(want...)); err != nil || len(refused) != 0 {
+		c.t.Fatal(refused, err)
 	}
 	c.mark++
 	c.records = map[string]Record{}
@@ -414,9 +414,9 @@ func TestStrangersCannotLockOut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Twelve an hour for the address, and Anna's first code was one of them:
-	// her browser was a stranger then.
-	if refused != 100-11 {
+	// Sixty letters an hour for a mailbox, and Anna's first code was one of
+	// them: her browser was a stranger then.
+	if refused != 100-59 {
 		t.Errorf("%d of a hundred bots were refused", refused)
 	}
 	s.enterAs(t, "phone", annaMail) // her own browser still gets a code
@@ -442,6 +442,111 @@ func TestStrangersCannotLockOut(t *testing.T) {
 	if _, err := s.NewCode(t.Context(), browser("one"), borisMail); err != nil {
 		t.Errorf("a third of the time later: %v", err)
 	}
+}
+
+// TestNewGuestIsNotLockedOut: a guest who has never signed in gets their
+// first code while somebody else asks for codes to the same address all day.
+func TestNewGuestIsNotLockedOut(t *testing.T) {
+	s, c := twoGuests(t)
+	now := t0
+	s.now = func() time.Time { return now }
+	for hour := range 5 {
+		c.deliver(c.organization("acme"), c.member("m-anna", "acme", annaMail, 1, t0.Add(24*time.Hour)))
+		sent := 0
+		for i := range 40 {
+			b := Browser{Secret: fmt.Sprintf("bot-%d-%d", hour, i), Network: "203.0.113.9"}
+			if _, err := s.NewCode(t.Context(), b, annaMail); err == nil {
+				sent++
+			}
+		}
+		if sent > 12 {
+			t.Errorf("hour %d: one network sent %d letters to a mailbox", hour, sent)
+		}
+		b := Browser{Secret: fmt.Sprint("annas-new-phone-", hour), Network: "192.0.2.55"}
+		code, err := s.NewCode(t.Context(), b, annaMail)
+		if err != nil {
+			t.Fatalf("hour %d: Anna gets no code: %v", hour, err)
+		}
+		if _, err := s.SignIn(t.Context(), b, code, ""); err != nil {
+			t.Fatalf("hour %d: Anna does not get in: %v", hour, err)
+		}
+		now = now.Add(time.Hour)
+	}
+}
+
+// TestMailboxCap: many networks together send a mailbox sixty letters an
+// hour. When that is reached, the code a guest got before still opens the
+// portal from the browser that asked for it, also after another request.
+func TestMailboxCap(t *testing.T) {
+	s, _ := twoGuests(t)
+	phone := Browser{Secret: "annas-first-phone", Network: "192.0.2.55"}
+	code, err := s.NewCode(t.Context(), phone, annaMail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := 1
+	for network := range 30 {
+		for i := range 12 {
+			b := Browser{Secret: fmt.Sprintf("bot-%d-%d", network, i), Network: fmt.Sprintf("198.51.100.%d", network)}
+			if _, err := s.NewCode(t.Context(), b, annaMail); err == nil {
+				sent++
+			}
+		}
+	}
+	if sent != 60 {
+		t.Errorf("%d letters in an hour", sent)
+	}
+	for _, b := range []Browser{phone, {Secret: "another-phone", Network: "192.0.2.56"}} {
+		if _, err := s.NewCode(t.Context(), b, annaMail); err == nil {
+			t.Error("the cap does not hold")
+		} else if often, ok := errors.AsType[*TooOftenError](err); !ok || often.Wait > 2*time.Minute {
+			t.Errorf("after the cap: %v", err)
+		}
+	}
+	if _, err := s.SignIn(t.Context(), phone, code, ""); err != nil {
+		t.Errorf("the code from before the cap: %v", err)
+	}
+	// Other mailboxes are not affected.
+	if _, err := s.NewCode(t.Context(), browser("one"), borisMail); err != nil {
+		t.Errorf("another guest: %v", err)
+	}
+}
+
+// TestNetworkKeepsTries: others in the guest's network can make them wait,
+// but do not use up the tries of their code.
+func TestNetworkKeepsTries(t *testing.T) {
+	s, _ := twoGuests(t)
+	now := t0
+	s.now = func() time.Time { return now }
+	code, err := s.NewCode(t.Context(), browser("phone"), annaMail)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		b := browser(fmt.Sprint("neighbour-", i))
+		if _, err := s.NewCode(t.Context(), b, fmt.Sprintf("n%d@x.example", i)); err != nil {
+			t.Fatal(err)
+		}
+		for range CodeTries {
+			if _, err := s.SignIn(t.Context(), b, "x", ""); !errors.Is(err, ErrWrongCode) {
+				t.Fatal(err)
+			}
+		}
+	}
+	for range 2 * CodeTries {
+		if _, err := s.SignIn(t.Context(), browser("phone"), code, ""); !isTooOften(err) {
+			t.Fatalf("the network's limit: %v", err)
+		}
+	}
+	now = now.Add(time.Minute)
+	if _, err := s.SignIn(t.Context(), browser("phone"), code, ""); err != nil {
+		t.Errorf("a minute later: %v", err)
+	}
+}
+
+func isTooOften(err error) bool {
+	_, ok := errors.AsType[*TooOftenError](err)
+	return ok
 }
 
 // TestCountersAreCapped: a flood of new keys does not grow the file without

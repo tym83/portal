@@ -63,6 +63,9 @@ export interface SignInTexts {
   wrongCode: string;
   noCode: string;
   tooOften: (minutes: number) => string;
+  /** After a request for a code: one that came before still works. */
+  tooManyCodes: (minutes: number) => string;
+  haveCode: string;
   unavailable: string;
   offline: string;
 }
@@ -98,6 +101,8 @@ export const signInTexts: Record<Lang, SignInTexts> = {
     wrongCode: "The code is wrong. Check it against the latest letter.",
     noCode: "This code does not work any more. Send a new one.",
     tooOften: (n) => `Too many tries. Try again in ${String(n)} ${n === 1 ? "minute" : "minutes"}.`,
+    tooManyCodes: (n) => `No new code was sent: there were too many requests. A code you already have works for 10 minutes after it was sent. You can ask for a new one in ${String(n)} ${n === 1 ? "minute" : "minutes"}.`,
+    haveCode: "I already have a code",
     unavailable: "The portal is not available right now. Try again in a few minutes.",
     offline: "The portal did not answer. Check your connection and try again.",
   },
@@ -121,6 +126,8 @@ export const signInTexts: Record<Lang, SignInTexts> = {
     wrongCode: "Код не подошёл. Сверьте его с последним письмом.",
     noCode: "Этот код больше не действует. Отправьте новый.",
     tooOften: (n) => `Слишком много попыток. Попробуйте снова через ${minutesRu(n)}.`,
+    tooManyCodes: (n) => `Новый код не отправлен: запросов было слишком много. Код, который у вас уже есть, действует 10 минут с момента отправки. Новый можно запросить через ${minutesRu(n)}.`,
+    haveCode: "У меня уже есть код",
     unavailable: "Портал сейчас недоступен. Попробуйте снова через несколько минут.",
     offline: "Портал не ответил. Проверьте соединение и попробуйте снова.",
   },

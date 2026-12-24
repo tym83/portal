@@ -76,7 +76,7 @@ func record(tb testing.TB, k projection.Kind, key, organization string, version 
 func Deliver(tb testing.TB, s *store.Store, base, mark string, records ...store.Record) {
 	tb.Helper()
 	d := store.Delivery{Base: base, Mark: mark, Revision: 1, Put: records, Expect: Digests(records)}
-	if err := s.Reconcile(tb.Context(), projection.CRM, d); err != nil {
+	if refused, err := s.Reconcile(tb.Context(), projection.CRM, d); err != nil || len(refused) != 0 {
 		tb.Fatal(err)
 	}
 }

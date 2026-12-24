@@ -40,7 +40,8 @@ type TooOftenError struct{ Wait time.Duration }
 func (e *TooOftenError) Error() string { return "too many requests; again in " + e.Wait.String() }
 
 // The limits. A stranger's requests for a guest's address count against the
-// strangers: a browser the guest signed in from has a reserve of its own.
+// stranger's own network, so they do not use up the guest's, and a browser
+// the guest signed in from has a reserve of its own.
 func reserve(browser, email string) []Limit {
 	pair := browser + " " + email
 	return []Limit{{"code-known", pair, 3, 15 * time.Minute}, {"code-known-day", pair, 20, 24 * time.Hour}}
@@ -49,7 +50,12 @@ func reserve(browser, email string) []Limit {
 func strangers(browser, email, network string) []Limit {
 	return []Limit{
 		{"code-pair", browser + " " + email, 3, 15 * time.Minute},
-		{"code-address", email, 12, time.Hour},
+		{"code-address", email + " " + network, 12, time.Hour},
+		// Against a flood of letters from many networks. It is the only
+		// limit strangers share with a guest who is new here. A code that
+		// was sent before stays good when it is reached: it is refused
+		// here, before the browser's code is replaced.
+		{"code-mailbox", email, 60, time.Hour},
 		{"code-network", network, 30, 15 * time.Minute},
 	}
 }
@@ -193,7 +199,9 @@ func (s *Store) SignIn(ctx context.Context, b Browser, code, previous string) (s
 		}
 		if wait > 0 {
 			refusal = &TooOftenError{wait}
-			return nil
+			// Nothing was compared, so others in this network do not use
+			// up the tries of the guest's code.
+			return run(ctx, tx, `UPDATE challenges SET tries = tries - 1 WHERE browser = ?`, id)
 		}
 		right := hmac.Equal(sealed, s.seal(id, email, code))
 		invited, err := s.invited(ctx, tx, email)

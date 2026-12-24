@@ -139,6 +139,24 @@ describe("signing in", () => {
     expect(box.querySelector("#code")?.getAttribute("aria-describedby")?.split(" ")).toHaveLength(2);
   });
 
+  it("lets the guest enter the code they have when no new one is sent", async () => {
+    await open("/");
+    answers["/api/sign-in/code"] = { status: 429, body: { code: "tooOften" }, headers: { "Retry-After": "61" } };
+    await type("email", "anna@acme.example");
+    await press(en.ask);
+    expect(box.querySelector("[role=alert]")?.textContent).toBe(en.tooManyCodes(2));
+    await press(en.haveCode);
+    expect(document.activeElement?.id).toBe("code");
+    expect(box.querySelector("[role=alert]")?.textContent).toBe("");
+    // The same on the next step, when the guest asks once more.
+    await press(en.askAgain);
+    expect(box.querySelector("[role=alert]")?.textContent).toContain("A code you already have works for 10 minutes");
+    answers["/api/sign-in"] = { status: 200, body: anna };
+    await type("code", "12345678");
+    await press(en.enter);
+    expect(box.querySelector("h1")?.textContent).toBe("Now");
+  });
+
   it("sends a new code and goes back to another address", async () => {
     await open("/");
     await askFor("ana@acme.example");

@@ -161,14 +161,38 @@ func (s *server) reconcile(w http.ResponseWriter, r *http.Request, app projectio
 		}
 		d.Remove = append(d.Remove, store.Removal(x))
 	}
-	if err := s.data.Reconcile(r.Context(), app, d); err != nil {
+	refused, err := s.data.Reconcile(r.Context(), app, d)
+	if err != nil {
 		s.failed(w, r, err)
 		return
 	}
 	if len(d.Put)+len(d.Remove) > 0 {
-		s.log.InfoContext(r.Context(), "reconciled", "revision", d.Revision, "written", len(d.Put), "removed", len(d.Remove))
+		s.log.InfoContext(r.Context(), "reconciled", "revision", d.Revision, "written", len(d.Put)-len(refused), "removed", len(d.Remove))
 	}
-	s.standing(w, r, app)
+	at, err := s.data.Standing(r.Context())
+	if err != nil {
+		s.failed(w, r, err)
+		return
+	}
+	out := reconciled{standing{at.Mark, at.Revision, stamp(at.CompletedAt)}, make([]refusal, len(refused))}
+	for i, x := range refused {
+		out.Refused[i] = refusal(x)
+		s.log.WarnContext(r.Context(), "a record was refused", "kind", x.Kind, "key", x.Key, "reason", x.Reason)
+	}
+	problem.JSON(w, http.StatusOK, out)
+}
+
+// reconciled answers a delivery: where it left the portal, and the records
+// that were left out of it.
+type reconciled struct {
+	standing
+	Refused []refusal `json:"refused"`
+}
+
+type refusal struct {
+	Kind   projection.Kind `json:"kind"`
+	Key    string          `json:"key"`
+	Reason string          `json:"reason"`
 }
 
 func refuseKind(w http.ResponseWriter) {

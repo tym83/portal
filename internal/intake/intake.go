@@ -43,7 +43,7 @@ type Guests interface {
 	Standing(ctx context.Context) (store.Standing, error)
 	Members(ctx context.Context) ([]store.MemberEntry, error)
 	Revocations(ctx context.Context) ([]store.Revocation, error)
-	Reconcile(ctx context.Context, a projection.App, d store.Delivery) error
+	Reconcile(ctx context.Context, a projection.App, d store.Delivery) ([]store.Refusal, error)
 	Revoke(ctx context.Context, r store.Revocation) error
 }
 

@@ -142,8 +142,12 @@ func fill(ctx context.Context, s *store.Store) error {
 	if err != nil {
 		return fmt.Errorf("data: %w", err)
 	}
-	if err := s.Reconcile(ctx, projection.CRM, store.Delivery{Base: at.Mark, Mark: "demo", Revision: 1, Put: put, Expect: expect}); err != nil {
+	refused, err := s.Reconcile(ctx, projection.CRM, store.Delivery{Base: at.Mark, Mark: "demo", Revision: 1, Put: put, Expect: expect})
+	if err != nil {
 		return fmt.Errorf("data: %w", err)
+	}
+	if len(refused) > 0 {
+		return fmt.Errorf("data: %+v", refused)
 	}
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/tym83/portal/internal/projection"
@@ -20,7 +21,8 @@ const membersScope = "members"
 // portal the CRM cannot reach must not keep open what was closed there.
 const FreshFor = 15 * time.Minute
 
-// The refusals of a reconciliation; nothing of it is applied.
+// The refusals of a reconciliation. After the first three nothing of it is
+// applied; a bad record is left out, and the others are applied.
 var (
 	// ErrOtherBase is a delivery computed for another state than the one
 	// this portal is in.
@@ -70,6 +72,14 @@ type Delivery struct {
 	Remove     []Removal
 	// Expect are the digests of what the portal must hold in the end.
 	Expect map[projection.Kind]string
+}
+
+// Refusal is a record that was left out of a delivery, with the reason,
+// which holds no value of the record. An earlier copy of it stays.
+type Refusal struct {
+	Kind   projection.Kind
+	Key    string
+	Reason string
 }
 
 // delivered are the kinds a delivery carries; an organization is written
@@ -204,10 +214,13 @@ func run(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
 	return nil
 }
 
-// Reconcile applies a delivery as a whole or not at all. Afterwards the
-// portal holds what the application expects, and guests are let in for
-// another quarter of an hour.
-func (s *Store) Reconcile(ctx context.Context, a projection.App, d Delivery) error {
+// Reconcile applies a delivery in one transaction. Afterwards the portal
+// holds what the application expects, except the records it returns, which
+// it could not take: one name that does not fit must not shut every guest
+// out. Guests are let in for another quarter of an hour.
+func (s *Store) Reconcile(ctx context.Context, a projection.App, d Delivery) ([]Refusal, error) {
+	var left []Record
+	var refused []Refusal
 	err := s.change(ctx, func(tx *sql.Tx) error {
 		at, err := standing(ctx, tx)
 		if err != nil {
@@ -216,11 +229,12 @@ func (s *Store) Reconcile(ctx context.Context, a projection.App, d Delivery) err
 		if at.Mark != d.Base {
 			return ErrOtherBase
 		}
-		if err := s.applyDelivery(ctx, tx, a, d); err != nil {
+		left, refused, err = s.applyDelivery(ctx, tx, a, d)
+		if err != nil {
 			return err
 		}
 		for _, k := range delivered {
-			sum, err := digestOf(ctx, tx, a, k)
+			sum, err := digestOf(ctx, tx, a, k, left)
 			if err != nil {
 				return err
 			}
@@ -233,38 +247,52 @@ func (s *Store) Reconcile(ctx context.Context, a projection.App, d Delivery) err
 			membersScope, s.now().Unix(), d.Mark, d.Revision)
 	})
 	if err != nil {
-		return err
+		return nil, err
 	}
 	// The mark first: if emptying the log fails, the application tries
 	// again, and it must not be told that it is behind.
 	now := s.now()
 	s.completed.Store(&now)
 	if len(d.Remove) == 0 {
-		return nil
+		return refused, nil
 	}
-	return s.flush(ctx)
+	return refused, s.flush(ctx)
 }
 
 // applyDelivery writes the differences: members leave before their
-// organizations, and organizations come before their members.
-func (s *Store) applyDelivery(ctx context.Context, tx *sql.Tx, a projection.App, d Delivery) error {
+// organizations, and organizations come before their members. It returns the
+// records it left out.
+func (s *Store) applyDelivery(ctx context.Context, tx *sql.Tx, a projection.App, d Delivery) ([]Record, []Refusal, error) {
 	for _, r := range d.Put {
 		if !slices.Contains(delivered, r.Kind) {
-			return fmt.Errorf("%w: the kind %q is not delivered this way", ErrBadRecord, r.Kind)
+			return nil, nil, fmt.Errorf("%w: the kind %q is not delivered this way", ErrBadRecord, r.Kind)
 		}
 	}
+	var left []Record
+	var refused []Refusal
 	place := func(k projection.Kind) int { return slices.Index(delivered, k) }
 	for _, r := range slices.SortedStableFunc(slices.Values(d.Remove), func(a, b Removal) int { return place(b.Kind) - place(a.Kind) }) {
 		if err := s.remove(ctx, tx, a, r); err != nil {
-			return err
+			return nil, nil, err
 		}
 	}
 	for _, r := range slices.SortedStableFunc(slices.Values(d.Put), func(a, b Record) int { return place(a.Kind) - place(b.Kind) }) {
-		if err := s.put(ctx, tx, a, r); err != nil {
-			return err
+		err := s.put(ctx, tx, a, r)
+		if errors.Is(err, ErrBadRecord) {
+			left = append(left, r)
+			refused = append(refused, Refusal{r.Kind, r.Key, reason(err)})
+			continue
+		}
+		if err != nil {
+			return nil, nil, err
 		}
 	}
-	return nil
+	return left, refused, nil
+}
+
+// reason is a refusal of a record in one line.
+func reason(err error) string {
+	return strings.ReplaceAll(strings.TrimPrefix(err.Error(), ErrBadRecord.Error()+": "), "\n", "; ")
 }
 
 func (s *Store) remove(ctx context.Context, tx *sql.Tx, a projection.App, r Removal) error {
@@ -274,6 +302,8 @@ func (s *Store) remove(ctx context.Context, tx *sql.Tx, a projection.App, r Remo
 	return run(ctx, tx, `DELETE FROM projections WHERE owner = ? AND kind = ? AND key = ?`, string(a), string(r.Kind), r.Key)
 }
 
+// put writes a record. It returns ErrBadRecord only before it has written
+// anything, so that the transaction can go on without the record.
 func (s *Store) put(ctx context.Context, tx *sql.Tx, a projection.App, r Record) error {
 	if projection.Hash(r.Body) != r.Hash {
 		return fmt.Errorf("%w: %s has another hash than its body", ErrBadRecord, r.Kind)
@@ -357,13 +387,26 @@ func (s *Store) checkMember(ctx context.Context, tx *sql.Tx, r Record, m project
 		Scan(&version, &organization, &email)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		return nil
+		return s.checkAlone(ctx, tx, r, m)
 	case err != nil:
 		return fmt.Errorf("membership: %w", err)
 	case r.Version < version:
 		return fmt.Errorf("%w: a lower version of a membership", ErrBadRecord)
 	case r.Organization != organization || m.Email != email:
 		return fmt.Errorf("%w: a membership keeps its address and organization", ErrBadRecord)
+	}
+	return nil
+}
+
+// checkAlone refuses a second membership of one guest in an organization.
+func (s *Store) checkAlone(ctx context.Context, tx *sql.Tx, r Record, m projection.MemberRecord) error {
+	var taken bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM memberships m JOIN guests g ON g.id = m.guest WHERE m.organization = ? AND g.email = ?)`,
+		r.Organization, m.Email).Scan(&taken); err != nil {
+		return fmt.Errorf("membership: %w", err)
+	}
+	if taken {
+		return fmt.Errorf("%w: the address has another membership of the organization", ErrBadRecord)
 	}
 	return nil
 }
@@ -380,7 +423,10 @@ func (s *Store) guest(ctx context.Context, tx *sql.Tx, email string) (string, er
 	return id, nil
 }
 
-func digestOf(ctx context.Context, tx *sql.Tx, a projection.App, k projection.Kind) (string, error) {
+// digestOf sums up what the portal holds of a kind, with the records it left
+// out as they were delivered: the application knows of those, and anything
+// else that is missing or left over still shows.
+func digestOf(ctx context.Context, tx *sql.Tx, a projection.App, k projection.Kind, left []Record) (string, error) {
 	type row struct {
 		key, hash string
 		version   int64
@@ -396,6 +442,14 @@ func digestOf(ctx context.Context, tx *sql.Tx, a projection.App, k projection.Ki
 	if err != nil {
 		return "", err
 	}
+	for _, r := range left {
+		if r.Kind != k {
+			continue
+		}
+		list = slices.DeleteFunc(list, func(x row) bool { return x.key == r.Key })
+		list = append(list, row{r.Key, r.Hash, r.Version})
+	}
+	slices.SortFunc(list, func(a, b row) int { return strings.Compare(a.key, b.key) })
 	var d projection.Digest
 	for _, x := range list {
 		d.Add(x.key, x.version, x.hash)
