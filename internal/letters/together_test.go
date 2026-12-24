@@ -84,7 +84,7 @@ func wait(t *testing.T, r *relay, codes ...Code) time.Duration {
 		ctx, stop := context.WithCancel(t.Context())
 		ended := make(chan struct{})
 		go func() { o.Run(ctx); close(ended) }()
-		time.Sleep(5 * time.Minute)
+		<-time.After(5 * time.Minute)
 		stop()
 		<-ended
 		at := r.at("Код для входа: Портал клиента " + last.Email)
@@ -135,10 +135,10 @@ func TestSlowLetter(t *testing.T) {
 		ctx, stop := context.WithCancel(t.Context())
 		ended := make(chan struct{})
 		go func() { o.Run(ctx); close(ended) }()
-		time.Sleep(look + time.Second) // the invitation is on its way
+		<-time.After(look + time.Second) // the invitation is on its way
 		start := time.Now()
 		o.SendCode(Code{"anna@acme.example", "22222222", "en"})
-		time.Sleep(time.Second)
+		<-time.After(time.Second)
 		if at := r.at("Your sign-in code: Client portal anna@acme.example"); !at.Equal(start) {
 			t.Errorf("behind an invitation the code came at %v, asked for at %v", at, start)
 		}
