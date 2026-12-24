@@ -128,6 +128,19 @@ make chart   # проверка чарта
 
 Кроме обычных линтеров в проекте есть две свои проверки. `hack/check-borders.sh` доказывает, что линтер охраняет границы между пакетами: базу открывает только `internal/store`, а данные гостя можно прочитать только через `store.Space`, который существует лишь при действующем членстве. `hack/check-names` не пропускает в код и тексты названия продуктов и компаний, потому что портал называет сама компания.
 
+### Сценарии в браузере
+
+Файл [spec/scenarios/guest-access.md](spec/scenarios/guest-access.md) описывает путь гостя и сотрудника, а программы из `e2e/` проходят этот путь в браузере. Для них нужна установка с настоящей CRM, поставщик входа с сотрудниками `tim@seller.example` и `vera@seller.example` и почтовый сервер Mailpit. Каждый прогон создаёт свою компанию и своих людей.
+
+```sh
+cd e2e && pnpm install && pnpm exec playwright install chromium
+export PORTAL_URL=https://clients.example.com CRM_URL=https://crm.example.com MAIL_URL=http://mail.example.com:8025
+export STAND_PASSWORD=... # пароль обоих сотрудников
+pnpm test guests.spec.ts
+pnpm test slow.spec.ts -g @expired      # десять минут
+pnpm test slow.spec.ts -g @out-of-date  # сообщит, когда остановить и запустить CRM
+```
+
 В [docs/threat-model.md](docs/threat-model.md) перечислены угрозы, защита от каждой и тест, который эту защиту проверяет. Изменения в pull request оценивает [agent-proof](https://github.com/tym83/agent-proof).
 
 ## Лицензия

@@ -128,6 +128,19 @@ make chart   # the Helm chart
 
 Besides the usual linters there are two checks of our own. `hack/check-borders.sh` proves that the linter keeps the borders between the packages: only `internal/store` opens the database, and a guest's data can be read only through a `store.Space`, which exists only for a membership. `hack/check-names` refuses the name of any product or company in the code and the texts, because the installation names the portal.
 
+### Browser scenarios
+
+[spec/scenarios/guest-access.md](spec/scenarios/guest-access.md) describes what a guest and an employee go through, and `e2e/` plays it in a browser. The scenarios need an installation with a real CRM, a sign-in provider with the employees `tim@seller.example` and `vera@seller.example`, and Mailpit as the mail server. Every run makes its own company and people.
+
+```sh
+cd e2e && pnpm install && pnpm exec playwright install chromium
+export PORTAL_URL=https://clients.example.com CRM_URL=https://crm.example.com MAIL_URL=http://mail.example.com:8025
+export STAND_PASSWORD=... # of both employees
+pnpm test guests.spec.ts
+pnpm test slow.spec.ts -g @expired      # ten minutes
+pnpm test slow.spec.ts -g @out-of-date  # says when to stop and start the CRM
+```
+
 [docs/threat-model.md](docs/threat-model.md) lists the threats, the protection and the test for each. Pull requests are judged by [agent-proof](https://github.com/tym83/agent-proof).
 
 ## License
