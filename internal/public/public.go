@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/netip"
 	"slices"
 
 	"github.com/aenix-io/aemarket/pkg/platform/brand"
@@ -24,8 +25,15 @@ type Right string
 // same for every visitor.
 const Anyone Right = "anyone"
 
+// Member is an operation on one organization's space: the guest of the
+// session needs an open membership there.
+const Member Right = "member"
+
 // brandResource is what the brand's routes touch.
 const brandResource = "brand"
+
+// sessionResource is what the sign-in routes touch.
+const sessionResource = "session"
 
 // Route is one operation of the portal. The table names what each needs and
 // touches, so a test can go through all of them.
@@ -50,7 +58,15 @@ type Config struct {
 	UI fs.FS
 	// Ping reports whether the data can be read.
 	Ping func(context.Context) error
-	Log  *slog.Logger
+	// Guests is the data behind the sign-in.
+	Guests Guests
+	// Letters sends the codes; without a mail server it is nil, and nobody
+	// can sign in.
+	Letters Letters
+	// Proxies are our own proxies: only behind them is X-Forwarded-For
+	// believed.
+	Proxies []netip.Prefix
+	Log     *slog.Logger
 }
 
 type server struct {
@@ -62,7 +78,7 @@ type server struct {
 // New is the handler of the guests' listener.
 func New(c Config) (http.Handler, error) {
 	s := &server{Config: c}
-	if c.Brand == nil || c.Ping == nil || c.Log == nil {
+	if c.Brand == nil || c.Ping == nil || c.Guests == nil || c.Log == nil {
 		return nil, errors.New("the guests' listener needs a brand, the data and a log")
 	}
 	var err error
@@ -91,10 +107,16 @@ func mux(routes []Route, f face.Face, notFound http.HandlerFunc) *http.ServeMux 
 func (s *server) Routes() []Route {
 	return []Route{
 		{"page.home", "GET /{$}", Anyone, "page", face.All, s.home},
+		{"page.workspace", "GET /w/{organization}", Anyone, "page", face.All, s.workspace},
 		{"page.asset", "GET /assets/{file}", Anyone, "asset", face.All, s.asset},
 		{"brand.style", "GET /brand/style.css", Anyone, brandResource, face.All, s.style},
 		{"brand.logo", "GET /brand/logo/{theme}", Anyone, brandResource, face.All, s.logo},
 		{"brand.icon", "GET /brand/icon", Anyone, brandResource, face.All, s.icon},
+		{"session.read", "GET /api/session", Anyone, sessionResource, face.All, s.session},
+		{"session.code", "POST /api/sign-in/code", Anyone, sessionResource, face.All, s.requestCode},
+		{"session.start", "POST /api/sign-in", Anyone, sessionResource, face.All, s.signIn},
+		{"session.end", "POST /api/sign-out", Anyone, sessionResource, face.All, s.signOut},
+		{"organization.now", "GET /api/w/{organization}/now", Member, "organization", face.All, s.member(s.now)},
 		{"health.live", "GET /healthz", Anyone, "health", face.All, s.live},
 		{"health.ready", "GET /readyz", Anyone, "health", face.All, s.ready},
 	}
