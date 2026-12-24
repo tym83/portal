@@ -1,0 +1,28 @@
+# agent-proof gate. This file is a gate file: changing it needs owner approval.
+name: agent-proof
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+  pull_request_review:
+    types: [submitted, dismissed]
+permissions: {}
+jobs:
+  go:
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/go.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0
+  vitest:
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/vitest.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0
+    with:
+      working-directory: web
+      install-command: corepack enable && pnpm install --frozen-lockfile
+      vitest: pnpm exec vitest
+  verdict:
+    name: agent-proof
+    needs: [go, vitest]
+    if: ${{ always() }}
+    permissions: {contents: read, pull-requests: read, actions: read}
+    uses: tym83/agent-proof/.github/workflows/acceptance.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0
+    with:
+      go-tests: agent-proof-go-tests
+      vitest-tests: agent-proof-vitest

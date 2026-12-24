@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+      - name: The borders between the packages hold
+        run: hack/check-borders.sh
+      - name: No product or company is named
+        run: go run ./hack/check-names
+      - name: Test
+        run: go test -race -shuffle=on ./...
+
+  web:
+    name: Interface and program
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+      - name: Install
+        working-directory: web
+        run: corepack enable && pnpm install --frozen-lockfile
+      - name: Lint and test
+        working-directory: web
+        run: pnpm lint && pnpm test
+      - name: Build the program with the interface
+        run: make build
+      - name: The program starts and answers
+        run: |
+          PORTAL_DATA_DIR="$RUNNER_TEMP/data" ./portal --face=client &
+          curl --fail --silent --show-error --retry 10 --retry-connrefused --retry-delay 1 http://127.0.0.1:8080/readyz
+
+  chart:
+    name: Chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: hack/check-chart.sh
+
+  site-client:
+    name: Site, clients
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/ts-site.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0
+    with:
+      serve-command: hack/serve-site.sh client 4173
+      base-url: http://127.0.0.1:4173
+      serve-timeout: 420
+      artifact-name: site-client
+
+  site-partner:
+    name: Site, partners
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/ts-site.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0
+    with:
+      serve-command: hack/serve-site.sh partner 4173
+      base-url: http://127.0.0.1:4173
+      serve-timeout: 420
+      artifact-name: site-partner
+
+  security:
+    name: Security
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/security.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0
+
+  prose:
+    name: Prose
+    permissions: {contents: read}
+    uses: tym83/agent-proof/.github/workflows/prose.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0

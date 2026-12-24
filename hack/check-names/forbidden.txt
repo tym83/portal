@@ -1,0 +1,9 @@
+# Names that must not stand in the code and the texts, in any case.
+aemarket
+aefin
+aeman
+aenotes
+aenix
+ænix
+cozystack
+cozyportal

@@ -1,0 +1,19 @@
+# agent-proof backlog: keeps the issue "agent-proof backlog" up to date with
+# the findings in existing code, weekly and on every push to the default
+# branch. Pull requests are judged only on the lines they change; this issue
+# is the queue of the remaining debt. This file is a gate file.
+name: agent-proof backlog
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: agent-proof-backlog
+  cancel-in-progress: true
+jobs:
+  backlog:
+    permissions: {contents: read, issues: write}
+    uses: tym83/agent-proof/.github/workflows/backlog.yml@f6a10d19389b2ca338ff69c639d51d87920f7021 # v0.5.0

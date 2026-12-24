@@ -1,0 +1,228 @@
+# golangci-lint v2.15. The rules of agent-proof v0.5.0 (configs/go) and, in
+# depguard, the borders of this repository.
+# Source: research/02-clean-code.md, Synthesis S-Go, rules G1-G13 and GO1-GO8.
+# Checks that agent-proof itself runs on the diff (skips, stubs, test removal,
+# blanket suppressions) are not repeated here; see the notes at forbidigo and godox.
+# Run `golangci-lint config verify` in CI so that an invented key fails fast.
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+  # Paths in findings and in exclusion rules are relative to the git root, so the
+  # `^cmd/` rules below work when this file is passed with -c from another directory.
+  relative-path-mode: gitroot
+
+formatters:
+  enable:
+    - gofumpt # stricter gofmt, so formatting is never a review topic
+    - goimports # groups and prunes imports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/tym83/portal
+
+linters:
+  default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    - depguard # the borders between the packages, see its settings
+    # Errors: swallowed, mis-compared, mis-wrapped (GO1).
+    - errorlint # compares errors with errors.Is/As and wraps with %w
+    - nilerr # catches `return nil` right after checking err != nil
+    - nilnesserr # catches returning a different, nil error after an error check
+    - errname # sentinel errors are ErrFoo, error types are FooError
+    - wrapcheck # errors from other packages get context before they are returned
+    # Context and resources (GO2).
+    - contextcheck # a function must pass on the context it received, not a new one
+    - containedctx # a context must not be stored in a struct
+    - fatcontext # a context must not grow inside a loop
+    - noctx # HTTP and SQL calls must take a context
+    - bodyclose # HTTP response bodies must be closed
+    # Logging (GO3).
+    - loggercheck # key-value pairs in logr, klog and zap calls must be even and string-keyed
+    - sloglint # slog calls use one argument style, static messages and no global logger
+    # Complexity and dead weight; these catch most generated "slop" (G2, G3, AI1).
+    - gocognit # cognitive complexity limit; replaces line-count limits
+    - nestif # deeply nested if statements
+    - dupl # copy-pasted blocks
+    - goconst # repeated string literals that should be one constant
+    - unparam # parameters that always receive the same value and unused results
+    - unconvert # conversions to the type a value already has
+    - wastedassign # assignments that are never read
+    - iface # interfaces that are unused or duplicate another one
+    - interfacebloat # interfaces with too many methods (GO5)
+    - forcetypeassert # unchecked type assertions that panic at run time
+    - exhaustive # switch statements over enums that miss a case
+    - predeclared # shadowing of len, new, error and other predeclared names
+    # Style and hygiene.
+    - revive # golint successor; the rule list is below
+    - gocritic # broad style, performance and bug-pattern diagnostics
+    - misspell # common English misspellings in comments and strings
+    - dupword # repeated words such as "the the" in comments
+    - godox # HACK and XXX markers must not land
+    - forbidigo # prints, exits, sleeps and panics outside the places that may use them
+    - nolintlint # every //nolint names a linter and gives a reason (G12)
+    - importas # Kubernetes packages are imported under their usual aliases
+    - modernize # stdlib idioms of current Go: slices, maps, min/max, range over int (GO8)
+    - intrange # `for i := range n` instead of a three-clause loop
+    - usestdlibvars # http.MethodGet and similar constants instead of literals
+    - perfsprint # fmt.Sprintf where a cheaper call says the same
+    - gosec # security subset; details in research/06-security.md
+    # Tests (GO7).
+    - thelper # test helpers call t.Helper() and take t first
+    - tparallel # t.Parallel() is used consistently in a test and its subtests
+    - usetesting # t.Context(), t.TempDir(), t.Setenv() instead of hand-made versions
+    - testifylint # correct testify usage where testify is present
+    - ginkgolinter # correct Gomega usage in kubebuilder-scaffolded suites
+  disable:
+    # Deliberately off. Each line says why, so nobody re-enables it by accident.
+    - funlen # line counts punish readable code; gocognit measures the real problem
+    - lll # Go has no line limit; gofumpt owns layout
+    - varnamelen # short names are idiomatic in small scopes
+    - exhaustruct # fights zero-value idioms and large Kubernetes structs
+    - ireturn # controller-runtime returns client.Object by design
+    - err113 # Google and Uber style allow fmt.Errorf with %w; sentinels only where callers branch
+    - gochecknoinits # kubebuilder registers schemes in init()
+    - wsl_v5 # whitespace taste, not correctness
+    - nlreturn # whitespace taste, not correctness
+    - paralleltest # envtest suites share one API server and cannot all run in parallel
+    - mnd # noisy on ports, replica counts and Kubernetes constants
+    - godot # low value; revive `exported` already checks doc comment form
+  settings:
+    # hack/check-borders.sh proves that each of these rules fires.
+    depguard:
+      rules:
+        # A guest's data is read only through a store.Space, which needs a
+        # membership: nobody else may open the database.
+        database:
+          list-mode: lax
+          files: ["$all", "!**/internal/store/**"]
+          deny:
+            - pkg: database/sql
+              desc: only internal/store talks to the database; read a guest's data through store.Space
+            - pkg: modernc.org/sqlite
+              desc: only internal/store talks to the database; read a guest's data through store.Space
+        # The guests' handlers do not reach around it to the files either.
+        guests:
+          list-mode: lax
+          files: ["**/internal/public/**", "!$test"]
+          deny:
+            - pkg: os
+              desc: a guest's handler reads data only through store.Space
+            - pkg: github.com/tym83/portal/internal/intake
+              desc: the internal routes never appear at the guests' address
+            - pkg: github.com/tym83/portal/internal/keys
+              desc: the guests' listener knows no keys
+        # Of the CRM's module the portal uses the shared platform only.
+        platform:
+          list-mode: lax
+          files: ["$all"]
+          allow: [github.com/aenix-io/aemarket/pkg/platform]
+          deny:
+            - pkg: github.com/aenix-io/aemarket
+              desc: the portal uses only pkg/platform of this module
+    gocognit:
+      min-complexity: 20
+    nestif:
+      min-complexity: 4
+    dupl:
+      threshold: 100
+    goconst:
+      min-len: 3
+      min-occurrences: 3
+    interfacebloat:
+      max: 5
+    godox:
+      # TODO and FIXME in added lines are agent-proof finding AP-STUB-001,
+      # which looks only at the diff, so existing debt does not block a PR.
+      keywords:
+        - HACK
+        - XXX
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+      allow-unused: false
+    forbidigo:
+      analyze-types: true
+      # Not listed on purpose: t.Skip* (agent-proof AP-TEST-004),
+      # panic("not implemented") (AP-STUB-001), testing.Testing() in production
+      # code (AP-PROD-001). Those are diff checks with approval flows of their own.
+      forbid:
+        - pattern: ^panic$
+          msg: return an error; panic only in main or for programmer errors, with a comment
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: use the logger, or write to cmd.OutOrStdout() in a CLI command
+        - pattern: ^os\.Exit$
+          msg: exit only in cmd/*/main.go; return an error instead
+        - pattern: ^time\.Sleep$
+          msg: use RequeueAfter, a ticker, or wait.PollUntilContextTimeout
+    sloglint:
+      kv-only: true
+      static-msg: true
+      no-global: all
+      context: scope
+    wrapcheck:
+      ignore-package-globs:
+        - sigs.k8s.io/controller-runtime/* # client errors are checked with apierrors.Is*
+        - k8s.io/apimachinery/*
+    importas:
+      no-unaliased: true
+      alias:
+        - pkg: k8s.io/api/core/v1
+          alias: corev1
+        - pkg: k8s.io/api/apps/v1
+          alias: appsv1
+        - pkg: k8s.io/apimachinery/pkg/apis/meta/v1
+          alias: metav1
+        - pkg: k8s.io/apimachinery/pkg/api/errors
+          alias: apierrors
+        - pkg: sigs.k8s.io/controller-runtime
+          alias: ctrl
+    revive:
+      rules:
+        - name: exported
+        - name: package-comments
+        - name: var-naming
+        - name: receiver-naming
+        - name: error-strings
+        - name: error-naming
+        - name: error-return
+        - name: context-as-argument
+        - name: indent-error-flow
+        - name: early-return
+        - name: superfluous-else
+        - name: unused-parameter
+        - name: unexported-return
+        - name: deep-exit
+        - name: flag-parameter
+        - name: confusing-naming
+        - name: argument-limit
+          arguments: [6]
+        - name: redefines-builtin-id
+    exhaustive:
+      default-signifies-exhaustive: true
+  exclusions:
+    generated: strict # skips zz_generated.* and files with the standard "Code generated" header
+    presets:
+      - std-error-handling
+      - common-false-positives
+    rules:
+      - path: _test\.go
+        linters:
+          - dupl # table tests repeat by design
+          - goconst
+          - wrapcheck
+          - forcetypeassert
+          - gocognit
+      - path: _test\.go
+        linters:
+          - gosec
+        text: G301|G302|G306 # file modes of temporary test files do not matter
+      - path: ^(cmd|hack)/ # binaries and generators: main may print and exit
+        linters:
+          - forbidigo
+        text: os\.Exit|fmt\.Print
+      - path: ^(cmd|hack)/
+        linters:
+          - revive
+        text: deep-exit

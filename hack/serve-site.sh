@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Builds the portal and serves a face with the neutral look, for the site
+# check: hack/serve-site.sh <face> <port>. The container of the check has no
+# Go, so it is fetched there, pinned by its checksum.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+face=$1 port=$2
+
+if ! command -v go >/dev/null; then
+  version=1.27.1
+  sum=63d339f0da5ab53635a56f2490a7984dfe12dfcff22ad749f63edaf590168445
+  dir=$(mktemp -d)
+  curl -fsSL "https://go.dev/dl/go$version.linux-amd64.tar.gz" -o "$dir/go.tar.gz"
+  echo "$sum  $dir/go.tar.gz" | sha256sum --check --quiet
+  tar -xzf "$dir/go.tar.gz" -C "$dir"
+  export PATH="$dir/go/bin:$PATH"
+fi
+corepack enable
+(cd web && pnpm install --frozen-lockfile && pnpm build)
+CGO_ENABLED=0 go build -o portal ./cmd/portal
+PORTAL_LISTEN=127.0.0.1:$port PORTAL_DATA_DIR=$(mktemp -d) exec ./portal --face="$face"
