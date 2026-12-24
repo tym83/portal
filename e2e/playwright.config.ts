@@ -13,6 +13,7 @@ export default defineConfig({
   use: { baseURL: process.env["PORTAL_URL"], trace: "retain-on-failure", ignoreHTTPSErrors: false, locale: "en-GB" },
   projects: [
     { name: "computer", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
-    { name: "phone", use: { ...devices["Pixel 7"], viewport: { width: 360, height: 740 } } },
+    // A phone has no Tab key.
+    { name: "phone", grepInvert: /@keyboard/, use: { ...devices["Pixel 7"], viewport: { width: 360, height: 740 } } },
   ],
 });

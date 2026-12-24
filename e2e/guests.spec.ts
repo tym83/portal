@@ -77,8 +77,7 @@ test("an invited person signs in with a code from the mail", async ({ page }) =>
   await expect(vera.getByText("Active", { exact: true })).toBeVisible({ timeout: 100_000 });
 });
 
-test("a wrong code is refused, and the keyboard alone is enough", async ({ page, isMobile }) => {
-  test.skip(isMobile, "a phone has no Tab key");
+test("a wrong code is refused, and the keyboard alone is enough @keyboard", async ({ page }) => {
   const bruno = await guest(tim, vera, acme, "Bruno Falk");
   await page.goto("/");
   await expect(page.getByLabel("Your work email")).toBeVisible();
