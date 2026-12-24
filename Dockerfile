@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # 1. The interface of both faces, on the machine that builds.
-FROM --platform=$BUILDPLATFORM node:24-alpine AS web
+FROM --platform=$BUILDPLATFORM node:25-alpine AS web
 WORKDIR /src/web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
