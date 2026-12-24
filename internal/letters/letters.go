@@ -15,6 +15,7 @@ import (
 	nmail "net/mail"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aenix-io/aemarket/pkg/platform/brand"
@@ -63,6 +64,15 @@ const (
 	// sendTime bounds one letter, codeTries how often a code is tried.
 	sendTime  = 30 * time.Second
 	codeTries = 3
+	// starts is how many codes are taken up in a turn. A code holds its
+	// place for a whole turn, however soon it is done: one that nobody waits
+	// for takes no time, and the place it freed early would tell everybody
+	// behind it that the address is not a guest's.
+	starts = 8
+	turn   = time.Second
+	// underWay bounds the letters that a slow mail server keeps open. It is
+	// reached only when a letter takes more than six seconds.
+	underWay = 48
 )
 
 // Office sends the letters.
@@ -94,16 +104,44 @@ func (o *Office) SendCode(c Code) {
 	}
 }
 
-// Run sends until the context ends.
+// Run sends until the context ends, and returns when the last letter is
+// done. Letters go side by side: a slow one keeps nobody else's waiting.
 func (o *Office) Run(ctx context.Context) {
+	var work sync.WaitGroup
+	defer work.Wait()
+	work.Go(func() { o.invitations(ctx) })
+	places, open := make(chan struct{}, starts), make(chan struct{}, underWay)
+	for take(ctx, places) && take(ctx, open) {
+		select {
+		case <-ctx.Done():
+			return
+		case c := <-o.codes:
+			time.AfterFunc(turn, func() { <-places })
+			work.Go(func() {
+				defer func() { <-open }()
+				o.code(ctx, c)
+			})
+		}
+	}
+}
+
+// take waits for a place; false when the context ends first.
+func take(ctx context.Context, places chan<- struct{}) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case places <- struct{}{}:
+		return true
+	}
+}
+
+func (o *Office) invitations(ctx context.Context) {
 	tick := time.NewTicker(look)
 	defer tick.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case c := <-o.codes:
-			o.code(ctx, c)
 		case <-tick.C:
 			o.invite(ctx)
 		}
@@ -133,15 +171,15 @@ func (o *Office) code(ctx context.Context, c Code) {
 		}
 	}
 	if err != nil {
-		// Without the address: the log names no guest.
-		o.Log.ErrorContext(ctx, "a sign-in code was not sent", "error", err)
+		// Without the address and the server's words, which may repeat it:
+		// the log names no guest.
+		o.Log.ErrorContext(ctx, "a sign-in code was not sent", "reason", mail.Reason(err))
 	}
 }
 
-// invite sends the invitations that wait. It gives way to a code: somebody
-// is looking at the screen until it comes.
+// invite sends the invitations that wait, one after another.
 func (o *Office) invite(ctx context.Context) {
-	for ctx.Err() == nil && len(o.codes) == 0 {
+	for ctx.Err() == nil {
 		x, err := o.Data.Invitation(ctx)
 		if errors.Is(err, store.ErrNotFound) || errors.Is(err, store.ErrOutOfDate) {
 			return
@@ -156,7 +194,7 @@ func (o *Office) invite(ctx context.Context) {
 		}))
 		m.ReplyTo = x.Organization.ContactEmail
 		if err := o.send(ctx, m); err != nil {
-			o.Log.ErrorContext(ctx, "an invitation was not sent; it is tried again", "membership", x.Membership, "error", err)
+			o.Log.ErrorContext(ctx, "an invitation was not sent; it is tried again", "membership", x.Membership, "reason", mail.Reason(err))
 			continue
 		}
 		if err := o.Data.Sent(ctx, x.Membership); err != nil {

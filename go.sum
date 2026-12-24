@@ -1,5 +1,5 @@
-github.com/aenix-io/aemarket v0.0.0-20261224005605-e55581548d8e h1:4R1TOP8lCAjD6YWUGQ1dv7hRFPk3dp2CDk0xAV5u4+Q=
-github.com/aenix-io/aemarket v0.0.0-20261224005605-e55581548d8e/go.mod h1:SByTAJ75KhVi9732s4qbevy4Euv6OasVjx2B36RMbbI=
+github.com/aenix-io/aemarket v0.0.0-20261224022349-84e853390d91 h1:LFug7VYzfnC78fdqy0byCqs0+dNk/SEKdMOSX+lv2Ok=
+github.com/aenix-io/aemarket v0.0.0-20261224022349-84e853390d91/go.mod h1:SByTAJ75KhVi9732s4qbevy4Euv6OasVjx2B36RMbbI=
 github.com/coreos/go-oidc/v3 v3.21.0 h1:wZo4Q9Pum8dYEj0eMUPrqR+kvuGkeUplbLpNCkBqoWM=
 github.com/coreos/go-oidc/v3 v3.21.0/go.mod h1:DYCf24+ncYi+XkIH97GY1+dqoRlbaSI26KVTCI9SrY4=
 github.com/dustin/go-humanize v1.1.0 h1:dbKTrvD0klcbBV/h4AWJdMuZogJACoMlvWIWZ5b2xWg=

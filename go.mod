@@ -3,7 +3,7 @@ module github.com/tym83/portal
 go 1.27.1
 
 require (
-	github.com/aenix-io/aemarket v0.0.0-20261224005605-e55581548d8e
+	github.com/aenix-io/aemarket v0.0.0-20261224022349-84e853390d91
 	golang.org/x/text v0.41.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
