@@ -38,6 +38,7 @@
   --muted: #5b636d;
   --line: #dde1e6;
   --soft: #f4f5f7;
+  --wrong: #b3261e;
   color-scheme: light dark;
 }
 
@@ -48,6 +49,7 @@
     --muted: #a5adb7;
     --line: #343a42;
     --soft: #22262c;
+    --wrong: #ffb4ab;
   }
 }
 
@@ -110,8 +112,126 @@ main {
   background: var(--soft);
 }
 
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
 main {
   padding-block: 1.5rem 4rem;
+}
+
+h1:focus {
+  outline: none;
+}
+
+.sign-in {
+  margin-bottom: 3rem;
+}
+
+form {
+  max-width: 24rem;
+}
+
+label {
+  display: block;
+  font-weight: 700;
+}
+
+.hint {
+  margin-bottom: 0.5rem;
+  color: var(--muted);
+}
+
+/* 1 rem or more: a phone does not zoom into the field. */
+input {
+  display: block;
+  width: 100%;
+  min-height: 3rem;
+  margin-block: 0.25rem 0.75rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--muted);
+  border-radius: 0.5rem;
+  background: var(--bg);
+  color: var(--text);
+  font: inherit;
+}
+
+input[aria-invalid="true"] {
+  border: 2px solid var(--wrong);
+}
+
+.code {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.15em;
+}
+
+.trouble p {
+  color: var(--wrong);
+  font-weight: 700;
+}
+
+.main {
+  min-height: 3rem;
+  padding: 0.5rem 1.5rem;
+  border: 0;
+  border-radius: 0.5rem;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.main[aria-disabled="true"] {
+  cursor: progress;
+}
+
+.other {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1.5rem;
+  margin-top: 0.5rem;
+}
+
+.plain {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  cursor: pointer;
+}
+
+.eyebrow {
+  margin-bottom: 0.25rem;
+  color: var(--muted);
+  font-size: 1.25rem;
+}
+
+.block {
+  padding-block: 1.25rem;
+  border-top: 1px solid var(--line);
+}
+
+.block p:last-child {
+  margin-bottom: 0;
+}
+
+.organizations {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.organizations a {
+  display: inline-block;
+  padding-block: 0.625rem;
 }
 
 h1 {
@@ -192,7 +312,8 @@ a {
     font-size: 2.5rem;
   }
 
-  dl div {
+  dl div,
+  .block {
     display: grid;
     grid-template-columns: 12rem 1fr;
     gap: 1.5rem;
