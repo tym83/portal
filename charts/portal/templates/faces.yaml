@@ -3,6 +3,10 @@
 {{- if not (has $face (list "client" "partner")) }}{{ fail (printf "faces.%s: a face is client or partner" $face) }}{{ end }}
 {{- $id := list $ $face }}
 {{- $name := include "portal.name" $id }}
+{{- if not $.Values.trustedProxies }}{{ fail "trustedProxies is required: the visitors come through an Ingress, and without the networks of its pods they would share one limit of requests" }}{{ end }}
+{{- range $.Values.trustedProxies }}
+{{- if hasSuffix "/0" . }}{{ fail (printf "trustedProxies: %s is every address, so a visitor could name any network as their own" .) }}{{ end }}
+{{- end }}
 {{- $host := required (printf "faces.%s.host is required" $face) $f.host }}
 ---
 apiVersion: v1

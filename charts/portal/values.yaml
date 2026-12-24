@@ -34,7 +34,8 @@ mail:
 
 # The networks of the ingress controller's pods. The portal counts requests
 # by the visitor's address, and believes X-Forwarded-For only from these.
-# Without them all the visitors count as one.
+# Required: without them all the visitors would share one limit, and one of
+# them could use it up.
 trustedProxies: []
 # - 10.244.0.0/16
 

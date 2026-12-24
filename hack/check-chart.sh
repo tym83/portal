@@ -35,6 +35,8 @@ helm lint --quiet "$chart" -f "$values"
 check "a face without a host is refused" refuses "faces.client.host is required" --set faces.client.host=
 check "a face without keys is refused" refuses "faces.client.keysSecret is required" --set faces.client.keysSecret=
 check "an unnamed ingress controller is refused" refuses "ingressFrom is required" --set-json 'networkPolicy.ingressFrom=[]'
+check "an Ingress without the proxies' networks is refused" refuses "trustedProxies is required" --set-json 'trustedProxies=[]'
+check "believing every address is refused" refuses "is every address" --set-json 'trustedProxies=["0.0.0.0/0"]'
 check "a whole namespace at the internal port is refused" refuses "internalFrom: name" \
   --set-json 'networkPolicy.internalFrom=[{"namespaceSelector":{}}]'
 check "a face without an address for its letters is refused" refuses "faces.client.mail.from is required" --set faces.client.mail.from=
