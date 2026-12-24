@@ -183,8 +183,9 @@ test("a name of two lines arrives as one, and nobody else is shut out", async ({
   await call(tim, "PATCH", `/api/people/${gert.id}`, { name: `Gert\nMoor\u0007 ${"x".repeat(400)}` });
   await signIn(page, gert.email);
   await openPortalTab(vera, acme);
-  await expect(vera.getByText(/Up to date/)).toBeVisible();
-  await expect(vera.getByText("did not take these records")).toBeHidden();
+  const tab = vera.getByRole("region", { name: "Client portal" });
+  await expect(tab.getByText(/^Up to date, checked/)).toBeVisible();
+  await expect(tab.getByText("did not take these records")).toBeHidden();
 });
 
 test("closing the access stops an open page", async ({ page }) => {
