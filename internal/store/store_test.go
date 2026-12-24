@@ -27,7 +27,14 @@ func opened(t *testing.T, dir string) *Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	s.now = func() time.Time { return t0 }
+	s.reconciled(t, t0)
 	return s
+}
+
+// reconciled lets guests in for a quarter of an hour from at.
+func (s *Store) reconciled(t *testing.T, at time.Time) {
+	t.Helper()
+	s.exec(t, `INSERT INTO reconciliations (scope, completed_at) VALUES ('members', ?) ON CONFLICT (scope) DO UPDATE SET completed_at = excluded.completed_at`, at.Unix())
 }
 
 func (s *Store) exec(t *testing.T, query string, args ...any) {
@@ -56,7 +63,7 @@ func TestOpenTwice(t *testing.T) {
 		t.Fatal(err)
 	}
 	s = opened(t, dir)
-	if s.Format() != 1 {
+	if s.Format() != 2 {
 		t.Fatalf("format %d", s.Format())
 	}
 	if err := s.Ping(t.Context()); err != nil {
@@ -79,7 +86,7 @@ func TestOpenRefusals(t *testing.T) {
 		want  string
 	}{
 		{"another face's volume", "", face.Partner, "belongs to the client face"},
-		{"a newer format", "PRAGMA user_version = 99", face.Client, "format 99, this version knows 1"},
+		{"a newer format", "PRAGMA user_version = 99", face.Client, "format 99, this version knows 2"},
 		{"another program's database", "PRAGMA application_id = 7", face.Client, "not a portal's"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -170,7 +177,11 @@ func TestIsolation(t *testing.T) {
 func TestMembershipEnds(t *testing.T) {
 	const id = "anna@acme"
 	for name, end := range map[string]func(t *testing.T, s *Store){
-		"expired": func(_ *testing.T, s *Store) { s.now = func() time.Time { return t0.Add(time.Hour) } },
+		"expired": func(t *testing.T, s *Store) {
+			t.Helper()
+			s.now = func() time.Time { return t0.Add(time.Hour) }
+			s.reconciled(t, t0.Add(time.Hour))
+		},
 		"revoked": func(t *testing.T, s *Store) {
 			t.Helper()
 			s.exec(t, `INSERT INTO revocations VALUES (?, 1, 0)`, id)
@@ -276,8 +287,11 @@ func holds(t *testing.T, dir, mark string) bool {
 // a new way to read data is a decision seen in review.
 func TestNoRawDatabase(t *testing.T) {
 	want := map[string][]string{
-		"Store": {"Close", "Enter", "Format", "Inventory", "Ping"},
-		"Space": {"Organization", "Projection"},
+		"Store": {
+			"Close", "Enter", "Format", "Fresh", "Inventory", "Invitation", "MayEnter", "Members", "NewCode", "Ping", "Published",
+			"Reconcile", "Revocations", "Revoke", "Sent", "Session", "SignIn", "SignOut", "Space", "Spaces", "Standing", "Tidy",
+		},
+		"Space": {"Organization", "Profile", "Projection"},
 	}
 	for _, typ := range []reflect.Type{reflect.TypeFor[*Store](), reflect.TypeFor[*Space]()} {
 		name := typ.Elem().Name()

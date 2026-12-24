@@ -47,12 +47,22 @@ type Store struct {
 	files  *os.Root
 	format int
 	now    func() time.Time
+	// codeKey seals the sign-in codes. It is never written down, so a copy
+	// of the file gives no code away.
+	codeKey []byte
 }
 
 // Open opens the data in a directory, creating it or bringing its format up
 // to date. The data of another face or of a newer format is refused.
 func Open(ctx context.Context, dir string, f face.Face) (*Store, error) {
-	return openWith(ctx, dir, f, migrations)
+	s, err := openWith(ctx, dir, f, migrations)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.wake(ctx); err != nil {
+		return nil, errors.Join(err, s.Close())
+	}
+	return s, nil
 }
 
 func openWith(ctx context.Context, dir string, f face.Face, steps fs.FS) (*Store, error) {
@@ -63,7 +73,7 @@ func openWith(ctx context.Context, dir string, f face.Face, steps fs.FS) (*Store
 	if err != nil {
 		return nil, fmt.Errorf("files directory: %w", err)
 	}
-	s := &Store{files: files, now: time.Now}
+	s := &Store{files: files, now: time.Now, codeKey: []byte(NewSecret())}
 	if s.db, err = sql.Open("sqlite", dsn(filepath.Join(dir, databaseFile))); err != nil {
 		return nil, errors.Join(fmt.Errorf("database: %w", err), files.Close())
 	}
@@ -97,6 +107,24 @@ func (s *Store) prepare(ctx context.Context, f face.Face, steps fs.FS) error {
 	}
 	if owner != string(f) {
 		return fmt.Errorf("the data belongs to the %s face, this process shows the %s one", owner, f)
+	}
+	return nil
+}
+
+// wake drops what must not outlive a stop. The codes are sealed with a key
+// that is gone. The sessions go when the data is older than guests are let
+// in with: this may be a restored copy, and it would bring back a session
+// that was ended since.
+func (s *Store) wake(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM challenges`); err != nil {
+		return fmt.Errorf("database: %w", err)
+	}
+	err := s.Fresh(ctx)
+	if errors.Is(err, ErrOutOfDate) {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM sessions`)
+	}
+	if err != nil {
+		return fmt.Errorf("database: %w", err)
 	}
 	return nil
 }

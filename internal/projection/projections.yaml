@@ -1,0 +1,16 @@
+# Every field a guest's portal accepts, by kind. The portal refuses a record
+# with a field that is not here, so a field added on the other side alone
+# never reaches a guest. A test compares this list with the structures.
+organization:
+  - name            # the organization's name
+  - phase           # sale, project or partner
+  - language        # the language of the letters
+  - contact_name    # the employee who answers for this organization
+  - contact_title
+  - contact_email
+member:
+  - name            # shown to the person themselves
+  - email           # the address of the invitation, needed for the sign-in
+  - role
+  - expires_at
+  - state           # invited or active
