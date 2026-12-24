@@ -6,7 +6,7 @@ Portal shows a company's clients and its partners what the company has published
 
 The records themselves stay in the company's CRM and finance applications, which the portal calls owner applications. They deliver copies of what an employee has published, and the CRM collects what guests send back. The portal never opens a connection to them, holds no key to them and has no route to them.
 
-This version is the foundation. It serves the first page of each face in English and Russian, keeps a database ready for guests and published records, and answers owner applications on a separate internal port. Guests cannot sign in yet.
+In this version an invited person signs in with a code from the mail and sees the first screen of their organization, in English or Russian. The CRM decides who is invited and can close an access at any moment. Documents, questions and deal registration come with the next versions.
 
 ## Try it
 
@@ -17,7 +17,15 @@ make build
 PORTAL_DATA_DIR=./data ./portal --face=client
 ```
 
-Open http://127.0.0.1:8080. The page has the neutral look, because no brand file is set, and there is no internal port.
+Open http://127.0.0.1:8080. The page has the neutral look, because no brand file is set, and it says that the portal is not available: no CRM has told it who may enter.
+
+To see the screens of a guest, run the demo with an invented organization:
+
+```sh
+go run ./hack/demo --face=client --listen=127.0.0.1:4173 --program=./portal
+```
+
+The first page at http://127.0.0.1:4173 is the one a stranger sees, and http://127.0.0.1:4173/w/demo is the one of a signed-in guest.
 
 ## Settings
 
@@ -32,6 +40,20 @@ The face is chosen with `--face=client` or `--face=partner`. Everything else com
 | `PORTAL_INTERNAL_LISTEN` | Address of the internal listener. Without it there is none. |
 | `PORTAL_KEYS_DIR` | Directory with the keys of the owner applications. |
 | `PORTAL_TLS_DIR` | Directory with `tls.crt` and `tls.key` of the internal listener. |
+| `PORTAL_SMTP_HOST`, `PORTAL_SMTP_PORT` | Mail server for the sign-in codes, port 587 by default. The connection is always encrypted. Without a server nobody can sign in. |
+| `PORTAL_SMTP_USER`, `PORTAL_SMTP_PASSWORD` | Account at the mail server. Give each face its own. |
+| `PORTAL_MAIL_FROM` | Address the letters come from. Required with a mail server. |
+| `PORTAL_TRUSTED_PROXIES` | Networks of your own proxies, for example `10.244.0.0/16`. The portal counts requests by the visitor's address and believes `X-Forwarded-For` only from these. |
+
+## How a guest signs in
+
+An employee invites a person in the CRM. The CRM delivers the invitation over the internal port, and the portal sends a letter that names the address to sign in with. Neither this letter nor any other has a secret link.
+
+The guest enters the address and gets a code of eight digits. It works once, for ten minutes, for five tries and only in the browser that asked for it. For an address nobody invited the answer is the same and takes the same time, because the portal looks for the guest only after it has answered. A session lasts 14 days.
+
+The number of codes is limited for each pair of an address and a browser, for an address and for a network. A browser from which the guest signed in before has a limit of its own, so strangers cannot lock the guest out.
+
+When the CRM closes an access, the portal deletes the guest's data and sessions and answers after that, so an open page stops at its next request. The CRM compares its list of guests with the portal's every minute. If the last complete comparison is older than 15 minutes, the portal lets nobody in and says that it is not available.
 
 ## Brand
 
@@ -62,13 +84,24 @@ kubectl create secret generic client-keys \
   --from-file=finance.current=<(./portal key --face=client --app=finance)
 ```
 
-Then name the address, the Secret, the ingress controller and the pods of the owner applications in the values. [values.yaml](charts/portal/values.yaml) describes each of them, and [ci/both-values.yaml](charts/portal/ci/both-values.yaml) is a complete example.
+Then name the address, the Secret, the mail server, the ingress controller with its network and the pods of the owner applications in the values. [values.yaml](charts/portal/values.yaml) describes each of them, and [ci/both-values.yaml](charts/portal/ci/both-values.yaml) is a complete example.
 
 ```sh
 helm install portal charts/portal --namespace portals --create-namespace -f my-values.yaml
 ```
 
 An owner application calls `https://<release>-<face>-internal.<namespace>.svc/internal/v1/` with its key in the `Authorization: Bearer` header. It must verify the certificate with `ca.crt` from the Secret `<release>-internal-ca`.
+
+| Request | What it does |
+|---|---|
+| `GET status` | Names the face, the application and the kinds of records it may write. |
+| `GET projections/<kind>`, `GET projections/<kind>/<key>` | Lists the records the application wrote, with their hashes, and reads one of them. |
+| `GET reconciliations` | Tells which state of the CRM's records the portal has, and since when. |
+| `GET members`, `GET revocations` | Lists the open and the closed accesses. |
+| `POST reconciliations` | Applies the differences as a whole or not at all, then compares a digest of the result. |
+| `POST revocations` | Closes one access and answers when the guest is out. |
+
+[projections.yaml](internal/projection/projections.yaml) lists every field the portal accepts. It refuses a record with any other field.
 
 To replace a key, add the new one to the Secret as `crm.next`. The portal accepts both keys while you give the new one to the application. Then store it as `crm.current` and remove `crm.next`, and the old key stops working. No restart is needed, but Kubernetes takes a minute or two to bring a changed Secret to the pod.
 
