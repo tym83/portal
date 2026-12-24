@@ -347,6 +347,25 @@ func TestCodeIsSealed(t *testing.T) {
 	}
 }
 
+// TestMovedCode: a code that somebody moved to their own browser in the
+// file, or to another address, is worth nothing there.
+func TestMovedCode(t *testing.T) {
+	for name, move := range map[string]string{
+		"browser": `UPDATE challenges SET browser = '` + browser("thief").id() + `'`,
+		"address": `UPDATE challenges SET email = '` + borisMail + `', browser = '` + browser("thief").id() + `'`,
+	} {
+		s, _ := twoGuests(t)
+		code, err := s.NewCode(t.Context(), browser("phone"), annaMail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.exec(t, move)
+		if _, err := s.SignIn(t.Context(), browser("thief"), code, ""); !errors.Is(err, ErrWrongCode) {
+			t.Errorf("moved to another %s: %v", name, err)
+		}
+	}
+}
+
 // TestSessions: a new sign-in ends the old session of the browser and
 // leaves the other browsers; a session ends after fourteen days.
 func TestSessions(t *testing.T) {
