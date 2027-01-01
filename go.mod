@@ -4,7 +4,7 @@ go 1.27.1
 
 require (
 	github.com/aenix-io/aemarket v0.0.0-20261224025503-06887d92b543
-	golang.org/x/text v0.41.0
+	golang.org/x/text v0.45.0
 	gopkg.in/yaml.v3 v3.0.1
 	modernc.org/sqlite v1.64.0
 )
